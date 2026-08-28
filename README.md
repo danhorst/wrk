@@ -223,6 +223,11 @@ If this entry is missing, `wrk` warns on stderr rather than failing silently —
 > Leave `aoe`'s `tmux.socket_name` unset.
 > Setting it moves `aoe`'s sessions to a private tmux server, where `wrk` can no longer see them or switch between them and its own.
 
+> [!NOTE]
+> Reaching this machine over SSH from Ghostty can make `aoe session attach` fail with `missing or unsuitable terminal: xterm-ghostty`.
+> Ghostty's terminfo entry lives in its own `.app` bundle, not on the remote host's search path, so SSH forwards `TERM=xterm-ghostty` with nothing able to resolve it.
+> Fix per host with `infocmp -x xterm-ghostty | ssh <host> -- tic -x -`, run from a machine with Ghostty installed, or turn on Ghostty's `shell-integration-features = ssh-terminfo` to have it install itself on every new host automatically.
+
 ### Inside an existing tmux session
 
 `wrk` works the same way from inside tmux.
