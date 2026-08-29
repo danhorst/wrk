@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-08-29
+
+### Added
+- `WRK_BACKEND` selects the session backend instead of leaving it to detection: `auto` (the default) uses `aoe` when `aoe` and `jq` are both present and plain tmux otherwise, `tmux` forces plain tmux even on a machine with `aoe` installed, and `aoe` requires it. An explicit `aoe` that can't be honored warns on stderr and falls back to tmux rather than leaving `wrk` unusable; an unrecognized value warns and reverts to `auto`. Until now an installed `aoe` always won and there was no way to keep using plain tmux sessions
+
 ## [2.3.0] - 2026-08-07
 
 ### Added
@@ -195,7 +200,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release: fuzzy project picker backed by fzf, one tmux session per git repo
 
-[Unreleased]: https://github.com/danhorst/wrk/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/danhorst/wrk/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/danhorst/wrk/compare/2.3.0...2.4.0
 [2.3.0]: https://github.com/danhorst/wrk/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/danhorst/wrk/compare/2.1.1...2.2.0
 [2.1.1]: https://github.com/danhorst/wrk/compare/2.1.0...2.1.1

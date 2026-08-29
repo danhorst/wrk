@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="2.3.0"
+VERSION="2.4.0"
 
 # aoe canonicalizes every path it stores, so a directory reached through a
 # symlink comes back spelled differently and every match against it fails.
@@ -113,7 +113,8 @@ If Agent of Empires (aoe) is installed it owns session lifecycle: wrk still
 discovers projects, picks branches, and provisions worktrees, then hands the
 path to `aoe add`. Worktree sessions launch claude; project and vault sessions
 open a shell. Sessions are matched by path, so the naming below is unused in
-this mode.
+this mode. Set WRK_BACKEND=tmux to opt out and keep plain tmux sessions even
+with aoe installed.
 
 aoe only launches agents from its own allowlist, so shell sessions need a
 custom agent declared in its config.toml. wrk also exports the SSH agent
@@ -128,6 +129,7 @@ Leave aoe's tmux.socket_name unset so both kinds of session share one server.
 Without aoe, wrk creates and attaches tmux sessions itself.
 
 Environment:
+  WRK_BACKEND        Session backend: auto (default), tmux, or aoe
   WRK_PROJECT_ROOT   Root directory to scan for git repos (default: ~/git)
   WRK_WORKTREE_ROOT  Root directory for worktrees (default: ~/.wrk/worktrees)
   WRK_VAULT_ROOTS    Colon-separated vaults or folders of vaults (default: unset)
@@ -637,11 +639,25 @@ aoe_ssh_forwarding_configured() {
 
 # --- Backend selection ---
 # The one place the choice is made. Everything below calls through BACKEND.
-if command -v aoe &>/dev/null && ! command -v jq &>/dev/null; then
-  echo 'wrk: aoe found but jq is missing — using plain tmux sessions' >&2
-fi
+# WRK_BACKEND pins it; unset or `auto` detects aoe and falls back to tmux. An
+# explicit `aoe` that can't be honored — aoe or jq missing — warns and uses tmux
+# rather than leaving wrk unusable. A new value goes here as another `case` arm.
+_want="${WRK_BACKEND:-auto}"
+case "$_want" in
+  tmux|aoe|auto) ;;
+  *) echo "wrk: unknown WRK_BACKEND '$WRK_BACKEND' (expected tmux, aoe, or auto) — detecting" >&2
+     _want=auto ;;
+esac
 BACKEND=tmux
-has_aoe && BACKEND=aoe
+if [ "$_want" != tmux ]; then
+  if has_aoe; then
+    BACKEND=aoe
+  elif command -v aoe &>/dev/null; then
+    echo 'wrk: aoe found but jq is missing — using plain tmux sessions' >&2
+  elif [ "$_want" = aoe ]; then
+    echo 'wrk: WRK_BACKEND=aoe but aoe is not on PATH — using plain tmux sessions' >&2
+  fi
+fi
 if [ "$BACKEND" = aoe ] && ! aoe_ssh_forwarding_configured; then
   # An if/elif with no matching branch and no else exits 0 regardless, so
   # aoe_config_path's own exit status can't signal "neither file exists" —
