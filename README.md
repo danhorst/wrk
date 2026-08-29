@@ -188,6 +188,7 @@ The marker filename defaults to `.wrk-vault` and can be changed with `WRK_VAULT_
 [Agent of Empires][9] (`aoe`) is a TUI and web dashboard for AI coding agents, also built on tmux.
 When `aoe` is on your `$PATH`, `wrk` hands session lifecycle to it: `wrk` still discovers projects, picks branches, and provisions worktrees, then calls `aoe add` instead of `tmux new-session`.
 Sessions created this way show up in the `aoe` TUI, its web dashboard, and its status polling.
+Set `WRK_BACKEND=tmux` to opt out and keep plain tmux sessions on a machine where `aoe` is installed.
 
 Worktree sessions launch `claude`.
 Plain project sessions and vault sessions open a shell, as they always have.
@@ -237,6 +238,7 @@ In an existing tmux session, it uses `switch-client` instead of `attach`, so you
 
 | Variable            | Default            | Description                      |
 | ------------------- | ------------------ | -------------------------------- |
+| `WRK_BACKEND`       | `auto`             | Session backend: `auto`, `tmux`, or `aoe` |
 | `WRK_PROJECT_ROOT`  | `~/git`            | Root directory scanned for repos |
 | `WRK_WORKTREE_ROOT` | `~/.wrk/worktrees` | Root directory for worktrees     |
 | `WRK_VAULT_ROOTS`   | _(unset)_          | Colon-separated vaults or folders of vaults |
@@ -248,7 +250,7 @@ Vaults are discovered from `WRK_VAULT_ROOTS`: each entry is either a vault (it c
 
 ## Session naming
 
-This applies when `aoe` is not installed.
+This applies when `aoe` is not installed, or when `WRK_BACKEND=tmux`.
 Under `aoe`, sessions are identified by path and named by `aoe` — see [Agent of Empires](#agent-of-empires).
 
 | Project path                                 | Session                      |
