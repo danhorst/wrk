@@ -23,6 +23,19 @@ upgrade wrk`, or the upgrade won't take effect.
 a checkout prints `2.1.1+dev.<sha>`, and `.dirty` is appended when `wrk` itself
 has uncommitted edits. `pre-release status` reports the same string.
 
+## Unit tests
+
+```sh
+mise exec -- bats tests/   # or `bats tests/` if bats is already on PATH
+```
+
+`tests/test_helper.bash` sources `wrk` directly; a guard just above the
+subcommand dispatch (`if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then return 0; fi`)
+stops the interactive flow from running when the script is sourced instead of
+executed. Coverage today is the pure string functions (`branch_name`,
+`session_label`, `canon_dir`) and `resolve_worktree` against scratch git repos;
+`tmux`/`aoe`-coupled functions aren't covered yet.
+
 ## Release process
 
 Releases involve two repos: this one (`danhorst/wrk`) and the Homebrew tap

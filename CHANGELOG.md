@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Creating a worktree from a branch name containing a slash (e.g. `feature/foo`) now checks out that real branch and tracks its upstream correctly. The worktree directory still uses a hyphenated name for filesystem/tmux safety, but that sanitized form was leaking into the git branch name itself, so `git push`/`git status` inside the session referred to a branch that didn't exist on the remote
+
 ## [2.5.0] - 2026-09-01
 
 ### Changed

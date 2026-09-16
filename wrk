@@ -136,7 +136,8 @@ Environment:
 EOF
 }
 
-# Sanitize a user-supplied label into a git-safe branch name (hyphens preserved).
+# Sanitize a user-supplied label into a filesystem/tmux-safe name (hyphens
+# preserved). Not the git branch name itself — git already accepts slashes.
 branch_name() { printf '%s' "$1" | tr -c 'a-zA-Z0-9._-' '-'; }
 
 # Sanitize a branch name into a tmux-safe session suffix (hyphens become underscores).
@@ -812,7 +813,8 @@ setup_worktree_env() {
 
 resolve_worktree() {
   local project_path="$1" project_rel="$2" branch="$3"
-  local wt="$WORKTREE_ROOT/$project_rel/$branch"
+  local dir_name; dir_name="$(branch_name "$branch")"
+  local wt="$WORKTREE_ROOT/$project_rel/$dir_name"
   mkdir -p "$(dirname "$wt")"
 
   if [ ! -d "$wt" ]; then
@@ -1004,6 +1006,13 @@ cmd_clean() {
   done
 }
 
+# Sourced (tests do this via test_helper.bash) stops here with every function
+# defined but no side effects; executed directly falls through into subcommand
+# dispatch and the interactive picker.
+if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
+  return 0
+fi
+
 # Handle subcommands before project discovery
 case "${1:-}" in
   --help)    show_help; exit 0 ;;
@@ -1127,12 +1136,12 @@ if [ -n "${2:-}" ] && [ "$TYPE" = 'vault' ]; then
   LABEL="$2"
 elif [ -n "${2:-}" ]; then
   BRANCH="$(branch_name "$2")"
-  SESSION_DIR="$(resolve_worktree "$PROJECT_PATH" "$PROJECT_REL" "$BRANCH")"
+  SESSION_DIR="$(resolve_worktree "$PROJECT_PATH" "$PROJECT_REL" "$2")"
 elif [ "$_fzf_key" = 'ctrl-o' ] && [ "$TYPE" != 'vault' ]; then
   raw_label=$(pick_branch "$PROJECT_PATH" "$PROJECT_REL" "$PKEY") || exit 0
   [ -z "$raw_label" ] && exit 0
   BRANCH="$(branch_name "$raw_label")"
-  SESSION_DIR="$(resolve_worktree "$PROJECT_PATH" "$PROJECT_REL" "$BRANCH")"
+  SESSION_DIR="$(resolve_worktree "$PROJECT_PATH" "$PROJECT_REL" "$raw_label")"
 elif [ "$_fzf_key" = 'ctrl-t' ]; then
   printf 'Session name: ' >&2
   read -r LABEL
@@ -1190,7 +1199,7 @@ else
         read -r raw_label
         [ -z "$raw_label" ] && exit 0
         BRANCH="$(branch_name "$raw_label")"
-        SESSION_DIR="$(resolve_worktree "$PROJECT_PATH" "$PROJECT_REL" "$BRANCH")"
+        SESSION_DIR="$(resolve_worktree "$PROJECT_PATH" "$PROJECT_REL" "$raw_label")"
         ;;
       *) backend_attach "$_pick" ;;
     esac
