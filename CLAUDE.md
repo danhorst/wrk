@@ -32,9 +32,15 @@ mise exec -- bats tests/   # or `bats tests/` if bats is already on PATH
 `tests/test_helper.bash` sources `wrk` directly; a guard just above the
 subcommand dispatch (`if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then return 0; fi`)
 stops the interactive flow from running when the script is sourced instead of
-executed. Coverage today is the pure string functions (`branch_name`,
-`session_label`, `canon_dir`) and `resolve_worktree` against scratch git repos;
-`tmux`/`aoe`-coupled functions aren't covered yet.
+executed. Coverage today: the pure string functions (`branch_name`,
+`session_label`, `canon_dir`), the row/glyph helpers (`glyph_rank`,
+`rows_project_ind`, `rows_project_sessions`, `rows_worktree_ind`) against
+synthetic `$_ROWS` fixtures, `resolve_worktree` and `cmd_clean`'s
+merged/unmerged classification against scratch git repos, and `version_string`
+by running `wrk --version` as a subprocess against copied/symlinked checkouts
+(it keys off `$0`, so it can't be exercised by sourcing). `tmux`/`aoe`-coupled
+functions beyond the row helpers, and the interactive pickers themselves,
+aren't covered.
 
 ## Release process
 
