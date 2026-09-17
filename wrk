@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="2.5.0"
+VERSION="2.5.1"
 
 # aoe canonicalizes every path it stores, so a directory reached through a
 # symlink comes back spelled differently and every match against it fails.
