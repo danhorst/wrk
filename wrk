@@ -2,6 +2,54 @@
 set -euo pipefail
 
 VERSION="2.5.1"
+WRK_RUBY="ruby"
+
+# Homebrew links the executable from the keg's bin directory. A development
+# checkout may also be reached through symlinks, but keeps libexec beside wrk.
+physical_script_path() {
+  local src="$1" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P -- "$(dirname "$src")" && pwd)" || return 1
+    src="$(readlink "$src")" || return 1
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  dir="$(cd -P -- "$(dirname "$src")" && pwd)" || return 1
+  printf '%s/%s' "$dir" "${src##*/}"
+}
+
+helper_path() {
+  local src dir file="wrk_$1.rb"
+  src="$(physical_script_path "${BASH_SOURCE[0]}")" || return 1
+  dir="${src%/*}"
+  if [ -r "$dir/libexec/$file" ]; then
+    printf '%s' "$dir/libexec/$file"
+  elif [ -r "$dir/../libexec/$file" ]; then
+    printf '%s' "$dir/../libexec/$file"
+  else
+    printf 'wrk: %s is missing from this installation\n' "$file" >&2
+    return 1
+  fi
+}
+
+# Dispatch before the picker or SSH setup. Beads owns all its trailing flags,
+# including --json, which otherwise selects the workspace protocol.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  case "${1:-}" in
+    beads|skill)
+      _helper="$(helper_path "$1")" || exit 1
+      shift
+      exec "$WRK_RUBY" --disable=rubyopt,gems "$_helper" "$@"
+      ;;
+  esac
+  for _arg in "$@"; do
+    case "$_arg" in
+      --ensure|--context|--register|--capabilities|--json)
+        _helper="$(helper_path workspaces)" || exit 1
+        exec "$WRK_RUBY" --disable=rubyopt,gems "$_helper" "$@"
+        ;;
+    esac
+  done
+fi
 
 # aoe canonicalizes every path it stores, so a directory reached through a
 # symlink comes back spelled differently and every match against it fails.
@@ -28,13 +76,9 @@ SSH_AUTH_SOCK_LINK="$(dirname "$WORKTREE_ROOT")/ssh-auth-sock"
 # Only --version calls this. VERSION stays a bare literal on its own line either
 # way, because scripts/release rewrites it by regex.
 version_string() {
-  local src="$0" dir name sha dirty=''
-  while [ -L "$src" ]; do
-    dir="$(cd -P "$(dirname "$src")" && pwd)"
-    src="$(readlink "$src")"
-    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
-  done
-  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  local src dir name sha dirty=''
+  src="$(physical_script_path "$0")" || return 1
+  dir="${src%/*}"
   name="${src##*/}"
   # Tracked, not merely present: a copy dropped into some other repo is
   # untracked there and stays an installed build. One call settles both halves —
@@ -60,6 +104,18 @@ Usage:
   wrk --kill [query]     Pick a session to terminate (query pre-fills the search)
   wrk --version          Show version (+dev.<sha> when run from a checkout)
   wrk --help             Show this help
+
+Agent workflows:
+  wrk skill check
+  wrk skill install|uninstall codex|claude|copilot
+  wrk beads GRAPH --actor ACTOR COMMAND [ARGS...]
+  wrk beads --help       Graph selection and optional Beads dependencies
+
+Headless commands:
+  wrk --ensure --repo PATH --branch BRANCH --path DEST [--base REF] --json
+  wrk --context [--repo PATH] --json
+  wrk --register --repo WORKTREE_ROOT --json
+  wrk --capabilities --json
 
 Hotkeys (in the project picker):
   ctrl-o                 Open a branch picker for the highlighted project;
@@ -99,9 +155,9 @@ inherits a copy of the parent project's .env at creation time. If mise
 is installed, the worktree is automatically trusted so .env loads in
 the shell. Without mise, WRK_PORT is set but won't auto-load.
 
---clean removes selected worktrees and for each one also deletes the
-local git branch (if fully merged) and drops the session — killing the
-tmux session, or purging every aoe session record rooted in the worktree.
+--clean offers unmanaged legacy worktrees for normal Git removal. After
+removal it deletes the local branch if fully merged and drops the session,
+killing the tmux session or purging aoe records rooted in the worktree.
 
 Vaults (PKM workspaces — Obsidian vaults, OKF Knowledge Bundles) are
 non-git directories. Flag one by creating a marker file (default
@@ -904,41 +960,42 @@ cmd_list() {
 }
 
 cmd_clean() {
-  # Prune stale worktree metadata from all source repos that have a worktrees dir
-  for wt_dir in "$WORKTREE_ROOT"/*/*; do
-    [ -d "$wt_dir" ] || continue
-    local rel="${wt_dir#"$WORKTREE_ROOT"/}"
-    local source="$PROJECT_ROOT/$rel"
-    [ -d "$source/.git" ] && git -C "$source" worktree prune 2>/dev/null || true
-  done
+  local helper
+  helper=$(helper_path workspaces) || return 1
 
-  local merged=() unmerged=()
+  local merged=() unmerged=() candidates=() checks=()
+  local org project wt rel source check branch base index
+  local assignment='^[[:xdigit:]]{8}-[[:xdigit:]]{4}-4[[:xdigit:]]{3}-[89aAbB][[:xdigit:]]{3}-[[:xdigit:]]{12}$'
 
-  for wt in "$WORKTREE_ROOT"/*/*/*; do
-    [ -e "$wt/.git" ] || continue
-    local branch
-    branch=$(git -C "$wt" branch --show-current 2>/dev/null) || continue
-    [ -z "$branch" ] && continue
+  for org in "$WORKTREE_ROOT"/*; do
+    [[ -d "$org" && ! -L "$org" && ! "${org##*/}" =~ $assignment ]] || continue
+    for project in "$org"/*; do
+      [[ -d "$project" && ! -L "$project" ]] || continue
+      source="$PROJECT_ROOT/${project#"$WORKTREE_ROOT"/}"
+      [ -d "$source/.git" ] || continue
 
-    local rel="${wt#"$WORKTREE_ROOT"/}"
-    local org_project="${rel%/*}"
-    local source="$PROJECT_ROOT/$org_project"
-    [ -d "$source/.git" ] || continue
+      for wt in "$project"/*; do
+        [ -e "$wt/.git" ] || continue
+        rel="${wt#"$WORKTREE_ROOT"/}"
+        case "$rel" in *$'\t'*|*$'\n'*) continue ;; esac
+        check=$("$WRK_RUBY" --disable=rubyopt,gems "$helper" cleanup-check "$source" "$wt" 2>/dev/null) || continue
+        branch="${check%%$'\t'*}"
+        candidates+=("$rel")
+        checks+=("$check")
 
-    local base
-    base=$(git -C "$source" symbolic-ref --short HEAD 2>/dev/null) || base='main'
-    git -C "$source" fetch --quiet origin "$base" 2>/dev/null || true
+        base=$(git -C "$source" symbolic-ref --short HEAD 2>/dev/null) || base='main'
+        # Automatic maintenance could prune missing managed worktrees.
+        git -C "$source" fetch --quiet --no-auto-maintenance origin "$base" 2>/dev/null || true
 
-    # --format drops the two-column marker prefix. Plain `git branch` marks a
-    # branch checked out in another worktree with `+`, which every wrk worktree
-    # branch is by definition, so a whitespace-only prefix never matched and
-    # nothing was ever classified as merged.
-    if git -C "$source" branch --merged "origin/$base" --format='%(refname:short)' 2>/dev/null \
-        | grep -qFx "$branch"; then
-      merged+=("$rel")
-    else
-      unmerged+=("$rel")
-    fi
+        # --format drops the marker for a branch checked out in a worktree.
+        if git -C "$source" branch --merged "origin/$base" --format='%(refname:short)' 2>/dev/null \
+            | grep -Fx -- "$branch" >/dev/null; then
+          merged+=("$rel")
+        else
+          unmerged+=("$rel")
+        fi
+      done
+    done
   done
 
   if [ "${#merged[@]}" -eq 0 ] && [ "${#unmerged[@]}" -eq 0 ]; then
@@ -946,7 +1003,10 @@ cmd_clean() {
     return
   fi
 
-  local to_remove=()
+  local selected='' extra=''
+  # The preview runs in fzf's shell, which receives WORKTREE_ROOT below.
+  # shellcheck disable=SC2016
+  local preview='tree -C -L 1 "$WORKTREE_ROOT"/{1}'
   backend_prime
 
   _clean_lines() {
@@ -957,53 +1017,40 @@ cmd_clean() {
   }
 
   if [ "${#merged[@]}" -gt 0 ]; then
-    local selected
     selected=$(_clean_lines "${merged[@]}" \
-      | fzf --delimiter=$'\t' --with-nth=2 \
-            --preview "tree -C -L 1 $WORKTREE_ROOT/{1}" \
+      | WORKTREE_ROOT="$WORKTREE_ROOT" fzf --delimiter=$'\t' --with-nth=2 \
+            --preview "$preview" \
             --multi --bind 'load:select-all' \
             --prompt='Remove merged worktrees? ' \
             --header="TAB to deselect, ENTER to confirm  $GLYPH_LEGEND" || true)
-    while IFS= read -r line; do
-      [ -n "$line" ] && to_remove+=("$(printf '%s' "$line" | cut -f1)")
-    done <<< "$selected"
   fi
 
   if [ "${#unmerged[@]}" -gt 0 ]; then
-    local extra
     extra=$(_clean_lines "${unmerged[@]}" \
-      | fzf --delimiter=$'\t' --with-nth=2 \
-            --preview "tree -C -L 1 $WORKTREE_ROOT/{1}" \
+      | WORKTREE_ROOT="$WORKTREE_ROOT" fzf --delimiter=$'\t' --with-nth=2 \
+            --preview "$preview" \
             --multi \
             --prompt='Also remove unmerged worktrees? ' \
             --header="TAB to select, ENTER to skip  $GLYPH_LEGEND" || true)
-    while IFS= read -r line; do
-      [ -n "$line" ] && to_remove+=("$(printf '%s' "$line" | cut -f1)")
-    done <<< "$extra"
   fi
 
-  for rel in "${to_remove[@]+"${to_remove[@]}"}"; do
-    local wt="$WORKTREE_ROOT/$rel"
-    local org_project="${rel%/*}"
-    local label="${rel##*/}"
-    local source="$PROJECT_ROOT/$org_project"
-    local branch
-    branch=$(git -C "$wt" branch --show-current 2>/dev/null) || branch=''
-
-    # Drop the session first, so that under aoe its on_destroy hooks still see a
-    # live worktree.
-    backend_purge_worktree "$wt" "$org_project" "$label"
-
-    git -C "$source" worktree remove "$wt" 2>/dev/null \
-      || git -C "$source" worktree remove --force "$wt"
-
-    if [ -n "$branch" ]; then
-      git -C "$source" branch -d "$branch" 2>/dev/null \
-        || echo "Note: branch '$branch' not deleted (may have unmerged commits)"
-    fi
-
-    echo "Removed: $rel"
-  done
+  local line token org_project
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    rel="${line%%$'\t'*}"
+    for index in "${!candidates[@]}"; do
+      [ "${candidates[$index]}" = "$rel" ] || continue
+      IFS=$'\t' read -r branch token <<< "${checks[$index]}"
+      wt="$WORKTREE_ROOT/$rel"
+      org_project="${rel%/*}"
+      source="$PROJECT_ROOT/$org_project"
+      if "$WRK_RUBY" --disable=rubyopt,gems "$helper" cleanup-remove "$source" "$wt" "$branch" "$token"; then
+        backend_purge_worktree "$wt" "$org_project" "${rel##*/}"
+        echo "Removed: $rel"
+      fi
+      break
+    done
+  done <<< "$selected"$'\n'"$extra"
 }
 
 # Sourced (tests do this via test_helper.bash) stops here with every function

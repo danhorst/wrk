@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Headless `--ensure`, `--context`, `--register` and `--capabilities` commands with JSON output and local worktree IDs.
+- `wrk beads` for named local graphs, explicit actors and Mermaid export, plus `wrk skill` for per-harness installation and removal.
+- The `wrk-workspaces` skill for assigning agent worktrees and coordinating optional Beads claims across repositories.
+
+### Changed
+- `--clean` protects managed workspaces, rechecks selections and preserves sessions and branches when Git refuses removal. Automatic pruning and forced removal are disabled.
+- Manual installations need the accompanying Ruby helpers and Ruby 3.2+ for headless commands and cleanup.
+
 ## [2.5.1] - 2026-09-16
 
 ### Fixed

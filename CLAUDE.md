@@ -1,6 +1,8 @@
 # wrk
 
-Single-file bash script (`wrk`) that manages tmux sessions for git repos.
+The Bash entrypoint (`wrk`) manages interactive sessions for Git repositories.
+`libexec/wrk_workspaces.rb` implements the headless JSON commands and guards legacy cleanup with the same repository lock.
+Keep the portable agent workflow in `skills/wrk-workspaces/SKILL.md` and the optional Beads and skill commands in `libexec/wrk_beads.rb` and `libexec/wrk_skill.rb`.
 
 ## Testing an unreleased build
 
@@ -27,6 +29,8 @@ has uncommitted edits. `pre-release status` reports the same string.
 
 ```sh
 mise exec -- bats tests/   # or `bats tests/` if bats is already on PATH
+ruby tests/beads_integration.rb  # Disposable graph, requires Homebrew Beads and Dolt
+ruby tests/workspaces_test.rb
 ```
 
 `tests/test_helper.bash` sources `wrk` directly; a guard just above the
@@ -36,11 +40,16 @@ executed. Coverage today: the pure string functions (`branch_name`,
 `session_label`, `canon_dir`), the row/glyph helpers (`glyph_rank`,
 `rows_project_ind`, `rows_project_sessions`, `rows_worktree_ind`) against
 synthetic `$_ROWS` fixtures, `resolve_worktree` and `cmd_clean`'s
-merged/unmerged classification against scratch git repos, and `version_string`
+classification and removal safeguards against scratch git repos, and `version_string`
 by running `wrk --version` as a subprocess against copied/symlinked checkouts
 (it keys off `$0`, so it can't be exercised by sourcing). `tmux`/`aoe`-coupled
 functions beyond the row helpers, and the interactive pickers themselves,
 aren't covered.
+
+The Minitest suite exercises the executable against disposable Git repositories,
+including real concurrent preparation, interrupted Git children and the
+ten-second lock timeout. It requires Ruby 3.2+ and no running services.
+Set `WRK_BIN` to an absolute path to exercise a candidate executable in either Ruby suite.
 
 ## Release process
 

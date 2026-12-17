@@ -1,7 +1,7 @@
 # First-Release Interface Contract
 
 This is the small implementation target for [the spec](spec.md).
-Commands below are future behavior, not claims about installed wrk/bin/beads.
+This contract targets the 2.6.0 candidate. Earlier releases can interpret unknown commands as interactive project searches.
 Acceptance is defined by [real end-to-end scenarios](acceptance.md); this document has no parallel decision-engine validator.
 
 ## wrk Commands
@@ -16,7 +16,9 @@ wrk --capabilities --json
 Exactly one headless operation is allowed and requires --json.
 Dispatch headless requests before interactive initialization, project discovery or SSH agent synchronization.
 Reject unknown, duplicate, missing or operation-inappropriate options, including mixed interactive and headless operations. Reserve --json for headless use so a misspelled operation with --json cannot enter the picker.
-Existing interactive commands and text --version keep their interfaces.
+Reserve `beads` and `skill` in the first argument position and dispatch them before workspace flag parsing.
+They own their trailing arguments, including Beads JSON flags, and never enter interactive setup.
+Use the picker for projects with those exact names. Other interactive commands and text --version retain their interfaces.
 
 ### Ensure
 
@@ -72,7 +74,7 @@ Publish repository identity first. A repository record alone is valid because ot
 Git establishes membership through the common directory, registered root and linked worktree backlink. On reuse, require all three to agree with the actual checkout.
 Do not add tracked application files, copied .env values, a worktree inventory, or session/claim metadata there.
 Use private atomic metadata writes under one repository lock, with a bounded ten-second wait and no lock takeover.
-The Python standard-library helper/runtime may be packaged with wrk through Homebrew; do not assume macOS has flock(1).
+Use the packaged Ruby interpreter and standard library for the helpers, including file locking without an external flock command.
 A mutation child must retain exclusion if its parent dies; suppress hooks, implicit fetching, automatic maintenance, and runtime setup during provisioning.
 External Git/filesystem changes are not serialized by this lock: revalidate and preserve conflicts.
 
@@ -125,28 +127,34 @@ Without --json, a recognized headless operation exits 2 with empty stdout and a 
 ## Beads and Session Handoff
 
 ```text
-beads GRAPH --actor ACTOR BD_COMMAND [ARGS...]
+wrk beads GRAPH --actor ACTOR BD_COMMAND [ARGS...]
 ```
 
 For this release, require explicit --actor on every graph command, including reads; help/version need no actor.
 This intentionally avoids a separate read/write command classifier.
 Accept one nonempty actor of at most 255 UTF-8 bytes without control characters; managed agents use the literal agent-UUIDv4 actor from their handoff.
 Keep manual actor names, but never fall through to Git username or environment-only BEADS_ACTOR.
-Reject later actor overrides, scrub inherited Beads/Git routing as the current wrapper does, and select Homebrew binaries explicitly.
+Reject later actor overrides, clear inherited BEADS_, BD_ and GIT_ routing variables, and invoke Homebrew bd and Dolt explicitly.
 Graph remains an explicit name under the configured workspace root; no repository discovery or per-application init is added.
-Add a wrapper-only preflight, `beads GRAPH --actor ACTOR --resolve-store`. Print the canonical absolute path of the existing graph’s .beads directory and a newline, without invoking bd, creating a store or starting Dolt.
+Use the local preflight `wrk beads GRAPH --actor ACTOR --resolve-store`. Print the canonical absolute path of the existing graph’s .beads directory and a newline, without invoking bd, creating a store or starting Dolt.
 Use the same resolver for preflight and execution. Require one graph name component, reject traversal and paths escaping the canonical BEADS_WORKSPACES root, and refuse missing stores for ordinary task commands.
 The coordinator records this result once. Workers supply that same absolute BEADS_WORKSPACES root explicitly, compare the result with the handoff before graph access and stop on mismatch. Reject command-line database redirection and conflicting comment authors. This check assumes stable local configuration during a command.
 
-Use ordinary Beads 1.4.0 operations through that wrapper:
+Default to `~/.local/share/beads/workspaces`. Graph names match `[a-z][a-z0-9-]*`.
+Only explicit `init` may create a graph. It refuses existing directories and initializes a private Git repository without a remote, using local Dolt server mode.
+Pass `--sandbox` and per-write Dolt commits to bd. Preserve its exit status for callers, including 13 on revision conflict.
+The `mermaid` operation renders a local export with labeled prerequisite and grouping edges.
+Install Beads and Dolt separately. Help and store preflight work without them.
+
+Use ordinary Beads 1.4.0 operations through the package.
 
 ```text
-beads GRAPH --actor ACTOR ready --json
-beads GRAPH --actor ACTOR update TASK --claim --json
-beads GRAPH --actor ACTOR show TASK --json
-beads GRAPH --actor ACTOR comments add TASK --file NOTE --author ACTOR --json
-beads GRAPH --actor ACTOR comments TASK --json
-beads GRAPH --actor ACTOR close TASK --reason REASON --if-revision REVISION --json
+wrk beads GRAPH --actor ACTOR ready --json
+wrk beads GRAPH --actor ACTOR update TASK --claim --json
+wrk beads GRAPH --actor ACTOR show TASK --json
+wrk beads GRAPH --actor ACTOR comments add TASK --file NOTE --author ACTOR --json
+wrk beads GRAPH --actor ACTOR comments TASK --json
+wrk beads GRAPH --actor ACTOR close TASK --reason REASON --if-revision REVISION --json
 ```
 
 Use a full task ID from the selected graph. Check ready immediately before claiming new work. Claim one task at a time and verify the exact ID, assignee and in_progress status with show before working.
@@ -158,14 +166,28 @@ Identical human comment duplicates are acceptable after uncertain retries; do no
 Before close, reread the exact task, require the same actor and in_progress status, and pass the fresh revision unchanged. Stop if the revision is missing or the guarded close conflicts.
 Verify closed status with show, including after a lost close response. If already closed, do not close again or attribute an uncertain write to this actor. If still owned and in progress, inspect intervening changes and repeat the evidence and revision checks before an explicit retry. Otherwise stop for handoff.
 A claim with pending evidence stays owned and open.
-The workflow performs these explicit steps; the wrapper does not issue hidden follow-up writes or auto-discover session state.
+The workflow performs these explicit steps; wrk does not issue hidden follow-up writes or auto-discover session state.
 
 ## Distribution and Recovery
 
-Test a local candidate formula with the skill and any helper included. For rollout, install the approved release before enabling dotfiles links. Update wrapper callers, examples and instruction sources together for the required actor argument.
-Probe the existing text --version before new flags; the minimum release target is 2.6.0 and its delivered package must actually advertise protocol 1.
-Compatibility probes have null stdin, no controlling terminal, and a five-second total deadline; incompatible binaries must not enter an interactive picker.
-Repeat setup without duplicating skill sources or overwriting unrelated configuration.
+```text
+wrk skill check
+wrk skill install codex|claude|copilot
+wrk skill uninstall codex|claude|copilot
+```
+
+Ship a Bash entrypoint, the Ruby workspace, Beads and skill helpers, a single skill source and the Beads guide.
+Do not link any harness during package installation.
+Check and install verify the companion executable with null stdin, no controlling terminal and one five-second deadline.
+Read its text `--version` first. Require a packaged release of at least 2.6.0 before invoking `--capabilities --json`.
+Require the successful schema 1 envelope with all three operations and runtime_setup false.
+A failed probe or missing skill leaves configuration unchanged.
+A caller that may encounter older wrk must establish compatibility before invoking any new subcommand.
+
+Install links `~/.HARNESS/skills/wrk-workspaces` to the shared source through the stable Homebrew opt path.
+Preserve unrelated files, directories and symlinks. Repeat installation safely.
+Uninstall removes only a link to that exact source, even when the source has disappeared. Run it before removing the package.
+The workstation may opt into selected harnesses or provide a forwarding shortcut. The public commands work independently of that configuration.
 
 Rollback disables the new workflow/links and keeps claims, evidence, worktrees, and identity files.
 Continue an existing claim only with its exact retained actor or an explicit operator transfer.

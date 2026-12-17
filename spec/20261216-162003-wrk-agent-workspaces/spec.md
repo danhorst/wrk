@@ -1,6 +1,6 @@
 # wrk Agent Workspaces: First Release
 
-Status: Proposed for implementation. Live acceptance is pending.
+Status: Local candidate implemented. [Acceptance results](results.md) record the remaining live harness checks.
 This file, [contracts.md](contracts.md), and [acceptance.md](acceptance.md) define this release.
 
 ## Outcome
@@ -9,19 +9,22 @@ A coordinator gives each independent editing agent an assigned Git worktree and 
 That agent explicitly selects the shared Beads graph, claims ready work, records evidence, and continues with the same actor across its assigned repositories and deliberate session resumption.
 Ambiguous identity or assignment stops work for deliberate handoff.
 
-The wrk CLI prepares and identifies Git worktrees. It must work without Beads, Dolt, or a running harness.
-The packaged skill coordinates the separate wrk and beads commands. Only the dotfiles wrapper selects the store and invokes bd.
-The [end-to-end scenarios](acceptance.md) exercise this division with real tools and a live harness.
+A user with the wrk distribution can run the entire workflow without a private dotfiles checkout.
+Git preparation, context, registration, cleanup and skill management work without Beads, Dolt or a running harness.
+Only `wrk beads` selects a graph and invokes the optional Beads tools.
+The [acceptance scenarios](acceptance.md) exercise the installed package in an isolated home before checking workstation adoption separately.
 
 ## Release Boundary
 
-| Included                                                                                                                 | Owner                         |
-| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| Noninteractive ensure, context, register, and capability operations; local workspace IDs; protection from legacy cleanup | wrk                           |
-| Portable workflow skill, distributed with wrk through Homebrew                                                           | wrk and danhorst/homebrew-tap |
-| Skill installation and a short isolation/identity policy in tracked instruction sources                                  | Dotfiles                      |
-| Explicit graph/actor arguments through bin/beads; existing local Dolt storage and routing protections                    | Dotfiles                      |
-| Assignment, actor creation, durable handoff context, and launch using existing harness facilities                        | Coordinator/harness workflow  |
+| Included                                                                      | Owner                         |
+| ----------------------------------------------------------------------------- | ----------------------------- |
+| Git workspace commands, local identity, locking and safe legacy cleanup       | wrk                           |
+| Named graph selection, actor checks, routing isolation and Mermaid output     | wrk beads                     |
+| Portable workflow, compatibility check, skill links and safe removal          | wrk skill                     |
+| User guide, executable tests and real Beads integration suite                 | wrk                           |
+| Entry point, Ruby helpers and runtime dependency, guide and packaged skill    | wrk and danhorst/homebrew-tap |
+| Package selection, chosen harnesses, local graph policy and optional shortcut | Workstation dotfiles          |
+| Assignment, actor creation, durable handoff and worker dispatch               | Coordinator and harness       |
 
 The [interface contract](contracts.md) fixes the small caller-visible behavior needed to implement this release.
 Internal helpers and tests belong with the implementation; there is no separate executable protocol model in this spec.
@@ -86,13 +89,17 @@ There is no automatic checkout replay, cleanup, claim expiry, actor recovery, or
 
 ## Installation and Supported Path
 
-Use Homebrew for wrk, Beads, and Dolt; retain the existing explicit Homebrew binary selection in bin/beads.
-The reference versions recorded on 2026-12-17 are wrk 2.5.1, Beads 1.4.0 and Dolt 2.8.4. Verify the actual versions and locate the existing dotfiles wrapper before integration.
-This spec branch started from v2.5.0. Incorporate the local v2.5.1 tag including its Bats suite and sourced-script guard before changing wrk. Preserve the raw Git branch separately from the sanitized interactive directory and session labels.
-The installed formula pins [v2.5.1](https://github.com/danhorst/wrk/archive/refs/tags/v2.5.1.tar.gz), SHA-256 1bd8d27f08f2d3b36d75ec5894f8b1a5c6dbaad12107a82b5048e56d83a20426.
+Use Homebrew for wrk with the Ruby standard library helpers and a pinned interpreter path in the installed script.
+The CLI preserves the v2.5.1 Git branch behavior, including slashes, separately from sanitized directory and session labels.
+Only users adopting graph tracking need Homebrew Beads and Dolt.
+The reference pair is Beads 1.4.0 and Dolt 2.8.4.
+Use the [Beads guide](../../docs/beads.md) for setup, dependency semantics and recovery.
 
-wrk owns the skill source and installs it at libexec/skills/wrk-workspaces.
-Dotfiles links that source into configured harness skill locations and edits instruction sources, preserving generated/symlinked-file ownership conventions.
+The formula installs the skill under `libexec/skills/wrk-workspaces` and leaves user configuration alone.
+Operators select each harness explicitly with `wrk skill install` and can remove its link with `wrk skill uninstall`.
+Workstation setup may call these commands and keep a `beads` shortcut that forwards arguments unchanged.
+All graph behavior and link ownership checks stay in wrk.
+Keep local graph names, application policies and workstation instruction sources in dotfiles.
 The reference live acceptance path is Codex on this workstation.
 Claude/Copilot can consume the same explicit handoff workflow; advertise a harness as verified only after its dispatch/continuation scenarios actually pass.
 No lifecycle hook or harness-specific identity adapter is required for this release.
@@ -120,4 +127,5 @@ Publication, broad rollout, application edits, and private-data migration requir
 - [x] The interface and manual failure policy are small enough to implement independently.
 - [x] End-to-end scenarios define observable success, required evidence, and safety limits.
 - [x] Existing installation conventions, compatibility change, and rollback are recorded.
-- [ ] Implementation and live acceptance: intentionally deferred to the next session.
+- [x] The local candidate implements the CLI, package, graph and skill workflow.
+- [ ] Complete the remaining live harness checks before rollout.

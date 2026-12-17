@@ -11,10 +11,11 @@ Think of it as stripped-down version of [Conductor][1] that you can use in your 
 - [tmux][3]
 - [tree][4]
 - [jq][8]
+- Git and Ruby 3.2+ for workspace operations and safe cleanup
 - OPTIONAL: [mise][5]
 - OPTIONAL: [Agent of Empires][9]
 
-If `mise` is present, `wrk` runs `mise trust` on each new [worktree][6] so that `.env` variables (including `WRK_PORT`) load automatically via mise's env integration.
+For interactive sessions with `mise` present, `wrk` runs `mise trust` on each new [worktree][6] so that `.env` variables (including `WRK_PORT`) load automatically via mise's env integration.
 
 Set `WRK_BACKEND=aoe` (or `auto`) to hand session lifecycle to `aoe` — see [Agent of Empires](#agent-of-empires).
 
@@ -32,10 +33,13 @@ OR
 brew install danhorst/tap/wrk
 ```
 
-If you don't want to use Homebrew, you can just put `wrk` somewhere on your `$PATH` (e.g. `/usr/local/bin/wrk`) and make it executable:
+For a manual install, keep the checkout together and symlink its executable onto your `$PATH`.
+The workspace commands, Beads integration, skill installer and cleaner load Ruby helpers from `libexec/` relative to the script.
+Skill installation requires a release package.
 
 ```sh
-chmod +x wrk
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/wrk" "$HOME/.local/bin/wrk"
 ```
 
 ## Usage
@@ -43,6 +47,52 @@ chmod +x wrk
 ```
 wrk [filter] [session-name]
 ```
+
+### Agent workspaces
+
+The four workspace operations use local Git and emit one JSON object on stdout.
+They skip the picker, session backend, environment setup and network fetches.
+No task tracker is required.
+
+```sh
+wrk --version
+wrk --capabilities --json
+repo=$(git rev-parse --show-toplevel)
+assignment=$(uuidgen | tr '[:upper:]' '[:lower:]')
+dest="$HOME/.wrk/worktrees/$assignment/$(basename "$repo")"
+wrk --ensure --repo "$repo" --branch feature/search --base HEAD --path "$dest" --json
+wrk --context --repo "$dest" --json
+```
+
+Keep the absolute destination for retries.
+Supply a local base to create a branch and omit it for an existing free branch.
+Repeating the same assignment reuses a matching managed checkout and preserves local edits.
+A successful ensure grants no editing permission or task ownership.
+To adopt an existing checkout, inspect it first and run `wrk --register --repo "$dest" --json` from a trusted environment.
+Registration writes private IDs to Git administration directories.
+A worktree move preserves the ID. Removing and recreating a checkout gives it a new ID.
+After an interruption inspect the destination, branch and `git worktree list --porcelain` before repairing or retrying.
+See the [protocol and exit codes](spec/20261216-162003-wrk-agent-workspaces/contracts.md).
+
+The [wrk-workspaces skill](skills/wrk-workspaces/SKILL.md) covers harness-specific assignment, handoff and optional Beads tracking.
+Homebrew installs it under `$(brew --prefix wrk)/libexec/skills/wrk-workspaces`.
+Use the release package to install the skill for each desired harness.
+
+```sh
+wrk skill check
+wrk skill install codex
+wrk skill install claude
+wrk skill install copilot
+wrk skill uninstall copilot
+```
+
+The installer checks compatibility, links the packaged source into the selected harness’s skills directory and preserves unrelated entries.
+Uninstall removes only that link.
+The commands `beads` and `skill` are reserved as the first argument. Use the picker to open a project with either name.
+
+For optional [Beads tracking](docs/beads.md), install `beads` and `dolt` through Homebrew.
+Use `wrk beads GRAPH --actor ACTOR ready --json` with an explicitly selected graph and one actor per independent worker.
+No private configuration repository is required.
 
 ### Basic
 
@@ -153,7 +203,12 @@ CONDUCTOR_PORT=$WRK_PORT
 1. **Merged worktrees** — branches already merged into the default branch on `origin` are selected by default. Deselect any you want to keep, then confirm.
 2. **Unmerged worktrees** — listed separately with nothing pre-selected, so you have to opt in explicitly.
 
-For each removed worktree, `wrk` also:
+The cleaner skips managed workspaces and UUID assignment directories.
+It rechecks each selection and uses ordinary Git removal without forcing dirty worktrees or pruning missing registrations.
+Inspect and register interrupted custom workspaces outside UUID directories before cleanup.
+Older cleaners lack these protections.
+
+After Git successfully removes a worktree, `wrk` also:
 
 - Deletes the local git branch (using `git branch -d`; skipped with a warning if the branch has unmerged commits)
 - Kills the associated tmux session if one is running, or purges the `aoe` session record when running under `aoe`

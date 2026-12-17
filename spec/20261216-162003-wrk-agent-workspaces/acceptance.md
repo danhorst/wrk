@@ -1,13 +1,13 @@
 # First-Release End-to-End Acceptance
 
 These scenarios are the definition of done for [the first-release spec](spec.md).
-They are pending implementation and belong in the next session's executable tests and live harness checks.
+See [the candidate results](results.md) for the latest executable tests and live harness checks.
 Do not mark them passed from prose, schemas, mocks of a future protocol, or old Beads-only experiments.
 
 ## Test Setup and Evidence
 
 Use disposable full Git repositories, synthetic task data, isolated Beads storage, and private retained logs/artifacts.
-Use the delivered command implementation and Homebrew-selected Beads/Dolt, not a reimplementation of their decisions.
+Use the installed wrk commands and Homebrew-selected Beads and Dolt. All graph scenarios call `wrk beads` directly.
 Create two repository fixtures, two independent worker actors, and distinct assigned destinations under a supported root.
 Initialize one synthetic integration graph explicitly during fixture setup. Use it from all contexts. Reserve a separate disposable root for wrong-store tests. Never select the real vita graph or initialize application stores.
 Supply the fixture BEADS_WORKSPACES root explicitly in each worker's command environment and verify its canonical selected store against the handoff.
@@ -21,7 +21,11 @@ No task data, credentials, or local private logs are published.
 ## A1. Delivered Package and Side-Effect Boundary
 
 Install the candidate wrk package in an isolated setup and run its compatibility probe, ensure, context, and register without a TTY.
-Run the v2.5.1 Bats regression suite, updating obsolete cleanup expectations where needed. Repeat dotfiles skill installation in disposable home directories.
+Run the Bats regression suite and workspace process tests, then the Ruby graph integration suite against the candidate.
+Use a disposable home and a PATH without private dotfiles or a standalone beads shortcut.
+Run `wrk skill check`, install each supported harness twice and verify a single packaged source and stable links across keg replacement.
+Check failure with incompatible versions, bad capabilities, deadline expiry and unrelated links.
+Exercise workstation opt-in and shortcut forwarding separately.
 Exercise headless wrk with Beads and Dolt unavailable. Check both the JSON envelope and exit status against [the contract](contracts.md#small-json-surface), including a misspelled operation with --json, duplicate flags, mixed modes and a missing --json. Verify that a pre-2.6.0 binary receives only --version.
 
 Pass when the package advertises protocol 1, the portable skill resolves to one Homebrew-installed source, and repeated setup preserves unrelated configuration.
@@ -99,7 +103,7 @@ Pass when deliberate continuation retains actor, workspace association, and clai
 Fresh independent sessions get different actors.
 Ambiguous cases stop for explicit recovery/handoff; they do not guess an actor, adopt the parent's identity, transfer ownership, or release a claim.
 Restoring the correct retained note can resume the old session only after ensuring the old worker is no longer independently active.
-Manual operator actor names still work when supplied explicitly; environment-only actors cannot authorize wrapper graph commands.
+Manual operator actor names still work when supplied explicitly; environment-only actors cannot authorize graph commands.
 
 ## A8. Uncertain Beads Results and Completion Evidence
 
@@ -137,7 +141,7 @@ Manual inspection is an expected first-release recovery step, not a failed autom
 
 ## A11. Rollback and Final Handoff
 
-Disable the new workflow/skill wiring in an isolated setup while preserving the synthetic graph and worktrees.
+Run `wrk skill uninstall` twice per harness in the isolated setup. Preserve unrelated links, the synthetic graph and worktrees. Check the separate workstation rollback path as well.
 Use an explicit retained actor to inspect/continue its existing claim and record the operator transfer path for a genuinely new owner.
 
 Pass when rollback preserves task data, evidence, files, and identities and leaves unrelated harness configuration intact.
