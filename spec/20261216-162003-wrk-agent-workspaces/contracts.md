@@ -1,0 +1,156 @@
+# First-Release Interface Contract
+
+This is the small implementation target for [the spec](spec.md).
+Commands below are future behavior, not claims about installed wrk/bin/beads.
+Acceptance is defined by [real end-to-end scenarios](acceptance.md); this document has no parallel decision-engine validator.
+
+## wrk Commands
+
+```text
+wrk --ensure --repo PATH --branch BRANCH --path DEST [--base REF] --json
+wrk --context [--repo PATH] --json
+wrk --register --repo WORKTREE_ROOT --json
+wrk --capabilities --json
+```
+
+Exactly one headless operation is allowed and requires --json.
+Invalid/missing options fail without a picker, backend, or fallback to interactive behavior.
+Existing interactive commands and text --version keep their interfaces.
+
+### Ensure
+
+DEST is the complete absolute path, chosen once by the caller and retained through retry.
+Headless ensure does not derive a destination from cwd, WRK_WORKTREE_ROOT, or project scanning.
+The workflow uses ROOT/ASSIGNMENT_ID/REPOSITORY_NAME, with a fresh lowercase UUIDv4 assignment ID for each assigned workspace.
+Codex supplies ~/.codex/worktrees/ASSIGNMENT_ID/REPOSITORY_NAME when required by its host and attaches the checkout using the available Desktop facility before editing.
+Other hosts select an allowed root explicitly; inability to reach/attach it stops the workflow rather than substituting the source checkout.
+
+Resolve repository inputs from main or linked worktrees to the owning Git common directory.
+Preserve exact branch names, including slashes; do not fetch, expand branch-history shorthand, reset branches, or guess a similarly named remote branch.
+The first release supports ordinary full, nonbare repositories; reject unsupported repository modes without fetching missing objects.
+Treat case/Unicode aliases conservatively as conflicts, not proof of branch/path identity.
+A new nested destination inside an existing worktree is a conflict.
+
+Apply these simple rules under the repository's preparation lock:
+
+1. Validate input, Git membership, existing identity records, requested branch, and destination.
+2. If DEST is the actual Git-registered, wrk-managed, attached worktree for this repository/branch, return reused and preserve every local change.
+3. Otherwise an existing destination, unregistered/inconsistent checkout, or branch checked out elsewhere is a conflict; do not overwrite or force Git.
+4. For a missing branch, require a locally resolvable --base commit and create from its pinned OID with no upstream tracking.
+5. For an existing free branch at an absent destination, omit --base; a supplied base is a conflict.
+6. Create the worktree, verify its actual registration/branch/path, persist identity, then return created.
+
+--base is creation-only: a matching managed workspace at step 2 is reused without re-resolving or comparing a supplied base.
+This narrow rule lets identical concurrent creation requests converge without storing historical request tuples.
+Preparation success reports a workspace, never editing ownership.
+If Git or metadata persistence fails partway, report failure and preserved paths; no automatic transaction replay is required.
+
+### Context and Registration
+
+Context defaults to cwd; an explicit --repo may be a subdirectory of a worktree.
+It reports actual Git root, branch, main/linked kind, and available identity without writes, index refresh, status scans, locks that create files, or service startup.
+An existing readable directory outside Git succeeds with result not_in_repository and null repository/workspace.
+An unborn/detached checkout can be inspected, but ensure requires an attached branch with a commit.
+A valid Git worktree without identity is unmanaged, with null workspace ID; no identity is allocated by context.
+Invalid metadata or registration/backlinks is an error; do not fabricate or silently replace identity.
+
+Register requires the exact existing Git worktree root; it adopts an inspected main/linked checkout without changing files, branch, or Git registration.
+It assigns missing identity or returns already_registered after validation.
+Refuse an unmanaged target with an active/ambiguous Git worktree lock; the operator resolves that state before adoption.
+Ensure refuses an unmanaged existing target; the operator inspects it before using register.
+Git-supported moves preserve identity; deleting/recreating a worktree produces a new workspace ID.
+A normal clone has new repository identity; full directory copies including .git metadata are not supported identity migration.
+
+### Local State, Concurrency, and Cleanup
+
+Keep repository identity in COMMON_GIT_DIR/wrk/repository.json and workspace identity in WORKTREE_GIT_DIR/wrk/workspace.json.
+Records contain a format version, locally generated UUIDs, and the repository/workspace association; Git establishes membership.
+Do not add tracked application files, copied .env values, a worktree inventory, or session/claim metadata there.
+Use private atomic metadata writes under one repository lock, with a bounded ten-second wait and no lock takeover.
+The Python standard-library helper/runtime may be packaged with wrk through Homebrew; do not assume macOS has flock(1).
+A mutation child must retain exclusion if its parent dies; suppress hooks, implicit fetching, automatic maintenance, and runtime setup during provisioning.
+External Git/filesystem changes are not serialized by this lock: revalidate and preserve conflicts.
+
+No pending-preparation journal or abandonment command ships in this release.
+After interruption, inspect git worktree list, branch state, and the exact destination; repair Git deliberately, then register a valid target or retry with the inspected existing branch and no base.
+Do not reset, remove partial files, mint replacement IDs over corruption, or assume an unsuccessful response rolled back Git.
+
+The legacy cleaner skips UUIDv4-rooted workflow subtrees before walking, including interrupted preparations, and skips wrk-managed worktrees elsewhere.
+It preserves invalid/ambiguous metadata and coordinates selected mutations with the same repository lock.
+Remove automatic forced-removal fallback and perform branch/session teardown only after normal Git removal succeeds.
+An unmanaged custom destination in a legacy cleanup layout must be inspected/registered before invoking cleanup; it has no journal-based protection.
+No agent-exit hook cleans worktrees or releases tasks.
+
+## Small JSON Surface
+
+Headless --json calls emit one object and newline; diagnostics go to stderr.
+Required keys are schema_version, operation, ok, result, repository, workspace, and error.
+Success has error null; failure has result/repository/workspace null and error containing code, message, and nullable path.
+Messages identify the failed step and what remains to inspect, without dumping environment/configuration secrets.
+
+```json
+{"schema_version":1,"operation":"ensure","ok":true,"result":"created","repository":{"id":"11111111-1111-4111-8111-111111111111","common_git_dir":"/example/repo/.git"},"workspace":{"id":"22222222-2222-4222-8222-222222222222","path":"/example/assigned","kind":"linked","branch":"codex/example","managed":true},"error":null}
+```
+
+Workspace id is null only when unmanaged; repository id may be null when no record exists.
+Kind is main or linked; branch is null for detached/unborn context.
+No dirty flag is needed: callers never infer assignment from cleanliness, and context need not scan working files.
+Results are created/reused, registered/already_registered, context/not_in_repository, or capabilities for their respective operations.
+The capabilities result additionally advertises operations [ensure, context, register] and runtime_setup false.
+Consumers require schema version 1 and ignore additional fields; implementation owns parser/schema tests alongside the actual code.
+
+| Exit | Error code    | Meaning                                                                   |
+| ---- | ------------- | ------------------------------------------------------------------------- |
+| 0    | null          | Success, including readable context outside Git                           |
+| 2    | usage         | Invalid command/option grammar, including missing --json                  |
+| 3    | invalid_input | Invalid path, repository mode, branch, or creation base                   |
+| 4    | conflict      | Existing/ambiguous target, metadata mismatch, or branch location conflict |
+| 5    | busy          | Repository lock wait expired                                              |
+| 1    | failed        | Git or I/O failure, with inspection guidance                              |
+
+Without --json, a recognized headless operation exits 2 with empty stdout and a stderr usage message.
+
+## Beads and Session Handoff
+
+```text
+beads GRAPH --actor ACTOR BD_COMMAND [ARGS...]
+```
+
+For this release, require explicit --actor on every graph command, including reads; help/version need no actor.
+This intentionally avoids a separate read/write command classifier.
+Accept one nonempty actor of at most 255 UTF-8 bytes without control characters; managed agents use the literal agent-UUIDv4 actor from their handoff.
+Keep manual actor names, but never fall through to Git username or environment-only BEADS_ACTOR.
+Reject later actor overrides, scrub inherited Beads/Git routing as the current wrapper does, and select Homebrew binaries explicitly.
+Graph remains an explicit name under the configured workspace root; no repository discovery or per-application init is added.
+The handoff retains the graph's canonical store path; a changed selection must be resolved before continuation, not silently retargeted.
+
+Use ordinary Beads 1.4.0 operations through that wrapper:
+
+```text
+beads GRAPH --actor ACTOR ready --json
+beads GRAPH --actor ACTOR update TASK --claim --json
+beads GRAPH --actor ACTOR show TASK --json
+beads GRAPH --actor ACTOR comments add TASK --file NOTE --author ACTOR --json
+beads GRAPH --actor ACTOR comments TASK --json
+beads GRAPH --actor ACTOR close TASK --reason REASON --if-revision REVISION --json
+```
+
+Confirm claim success/current assignee and in_progress status before work; after any uncertain result, read the exact task before retrying.
+Read comments explicitly: ordinary show does not include their bodies.
+Record readable workspace associations and durable evidence; confirm the expected task/author/text before close.
+Identical human comment duplicates are acceptable after uncertain retries; do not invent event IDs, staged evidence manifests, or a provenance-comment schema.
+Before close, reread owner/status/revision and pass that revision unchanged; conflict or uncertainty requires inspection rather than reassignment/reopen.
+A claim with pending evidence stays owned and open.
+The workflow performs these explicit steps; the wrapper does not issue hidden follow-up writes or auto-discover session state.
+
+## Distribution and Recovery
+
+Use a released Homebrew wrk package with the skill/helper included, then enable dotfiles links and update examples/instruction sources for explicit actors.
+Probe the existing text --version before new flags; the minimum release target is 2.6.0 and its delivered package must actually advertise protocol 1.
+Compatibility probes have null stdin, no controlling terminal, and a five-second total deadline; incompatible binaries must not enter an interactive picker.
+Repeat setup without duplicating skill sources or overwriting unrelated configuration.
+
+Rollback disables the new workflow/links and keeps claims, evidence, worktrees, and identity files.
+Continue an existing claim only with its exact retained actor or an explicit operator transfer.
+Do not use an older cleaner on roots containing managed/custom workspaces; disabling guidance alone does not make old forced-cleanup behavior safe.
+No hook trust changes, publication, database downgrade, remote synchronization, or private-data migration is part of this release.
