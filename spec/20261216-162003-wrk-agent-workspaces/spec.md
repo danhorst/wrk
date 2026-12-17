@@ -1,7 +1,6 @@
 # wrk Agent Workspaces: First Release
 
-Status: Ready for implementation in a separate session.
-This session revises the specification only; the end-to-end acceptance scenarios have not been executed against an implementation.
+Status: Proposed for implementation. Live acceptance is pending.
 This file, [contracts.md](contracts.md), and [acceptance.md](acceptance.md) define this release.
 
 ## Outcome
@@ -10,8 +9,9 @@ A coordinator gives each independent editing agent an assigned Git worktree and 
 That agent explicitly selects the shared Beads graph, claims ready work, records evidence, and continues with the same actor across its assigned repositories and deliberate session resumption.
 Ambiguous identity or assignment stops work for deliberate handoff.
 
-The first release proves this path with real tools and a live harness.
-Its definition of done is [end-to-end acceptance](acceptance.md), not another comprehensive adversarial spec-review round or a count of schema fixtures.
+The wrk CLI prepares and identifies Git worktrees. It must work without Beads, Dolt, or a running harness.
+The packaged skill coordinates the separate wrk and beads commands. Only the dotfiles wrapper selects the store and invokes bd.
+The [end-to-end scenarios](acceptance.md) exercise this division with real tools and a live harness.
 
 ## Release Boundary
 
@@ -39,7 +39,9 @@ An explicitly shared worktree needs nonoverlapping responsibilities and one inte
 Read-only repository research needs no new worktree or actor.
 A researcher that uses Beads still receives an explicit actor for those graph commands.
 The harness launches or directs agents; wrk never becomes an agent launcher.
-The worker verifies its actual editing directory before its first edit; a preparatory subprocess changing directory is insufficient.
+Before claiming work or editing, the worker runs `wrk --context --json` from the actual editing directory without a repository override.
+Compare the canonical root, repository ID, workspace ID and exact branch with the assignment. Require a managed match and verify the selected store as described in [the contract](contracts.md#beads-and-session-handoff).
+Repeat these checks on resumption and each repository switch. A matching path alone cannot distinguish a replacement checkout.
 
 ### Carry One Explicit Actor
 
@@ -50,11 +52,11 @@ Native harness IDs can be recorded as labels, but do not determine ownership in 
 Manual operator actor names remain supported when supplied explicitly.
 
 Retain a small private handoff note through the harness's durable context facility or an explicitly named file outside disposable worktrees.
-It contains the actor, named graph and canonical store path, assigned repositories/branches/paths, returned workspace IDs, task IDs, and evidence/retry notes.
+Record the actor, graph name, absolute workspace root for Beads, canonical store path, and each assignment’s responsibility, branch, canonical worktree path, repository ID and workspace ID. Update the note with full task IDs and evidence/retry details as work proceeds.
 This is human-readable continuation context, not an ownership registry or another source of task status.
 Keep it out of tracked dotfiles and application files; pass its exact location rather than searching for the newest note.
 
-A deliberate continuation reads that context and retains the actor.
+A deliberate continuation reads that context, retains the actor, and verifies each active claim in Beads before resuming edits.
 A fresh session, fork, or a clear chosen as a new session gets a new actor.
 If identity, store selection, assignment, or whether the previous worker is still active is unclear, stop before edits or task mutations and resolve the handoff explicitly.
 Do not automatically rebind, infer an actor from task ownership, release claims, or transfer them because a process ended.
@@ -66,7 +68,7 @@ Choose ready work and claim it before starting.
 Claim ownership comes from Beads, not the earlier ready listing or a successful workspace preparation.
 The same actor can repeat a claim, so distinct actors are necessary for independent workers.
 
-After confirming ownership, add a readable comment identifying the actor, relevant repository/workspace IDs and paths, and intended work.
+After confirming ownership and before editing, add and verify a readable comment identifying the actor, relevant repository/workspace IDs and paths, and intended work.
 When crossing repositories, retain earlier associations and add the new workspace context.
 Before close, record durable implementation/test evidence and confirm it in the selected task's comments.
 OpenSpec/the reviewed spec retains requirements and acceptance; Beads owns explicitly adopted execution claims, dependencies, status, and evidence.
@@ -77,7 +79,7 @@ Installing this workflow does not adopt a plan, import Hero tasks, or publish/sy
 ## Failure Policy
 
 Preserve files, branches, metadata, claims, and prior evidence on failure.
-An uncertain claim or comment result requires explicit readback from the same graph before retry or further work.
+An uncertain claim, comment or close requires explicit readback from the same graph before retry or further work.
 A successful claim followed by failed evidence recording remains owned with evidence pending; do not close it.
 An interrupted Git preparation requires inspection and ordinary Git repair/registration as described in the contract.
 There is no automatic checkout replay, cleanup, claim expiry, actor recovery, or task transfer.
@@ -85,8 +87,8 @@ There is no automatic checkout replay, cleanup, claim expiry, actor recovery, or
 ## Installation and Supported Path
 
 Use Homebrew for wrk, Beads, and Dolt; retain the existing explicit Homebrew binary selection in bin/beads.
-Observed on 2026-12-17: wrk 2.5.1, Beads 1.4.0, Dolt 2.8.4.
-Before implementation, reconcile the wrk checkout with its installed v2.5.1 source and preserve slash-containing branch behavior.
+The reference versions recorded on 2026-12-17 are wrk 2.5.1, Beads 1.4.0 and Dolt 2.8.4. Verify the actual versions and locate the existing dotfiles wrapper before integration.
+This spec branch started from v2.5.0. Incorporate the local v2.5.1 tag including its Bats suite and sourced-script guard before changing wrk. Preserve the raw Git branch separately from the sanitized interactive directory and session labels.
 The installed formula pins [v2.5.1](https://github.com/danhorst/wrk/archive/refs/tags/v2.5.1.tar.gz), SHA-256 1bd8d27f08f2d3b36d75ec5894f8b1a5c6dbaad12107a82b5048e56d83a20426.
 
 wrk owns the skill source and installs it at libexec/skills/wrk-workspaces.
@@ -107,7 +109,7 @@ The skill is guidance and explicit actors are operational context; this release 
 
 ## Completion and Handoff
 
-The next session implements the wrk change, packaging, and dotfiles adoption as separately reviewable changes, then runs [acceptance](acceptance.md).
+Implement the wrk change, packaging, and dotfiles adoption as separately reviewable changes. Run [acceptance](acceptance.md) against an isolated candidate package before publication.
 Tests exercise the implemented commands, Git worktrees, actual Beads storage, and supported harness behavior.
 Reviews focus on a demonstrated acceptance failure or material implementation risk; smaller improvements do not automatically expand release scope.
 Publication, broad rollout, application edits, and private-data migration require their own authorization.

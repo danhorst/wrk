@@ -9,7 +9,7 @@ Do not mark them passed from prose, schemas, mocks of a future protocol, or old 
 Use disposable full Git repositories, synthetic task data, isolated Beads storage, and private retained logs/artifacts.
 Use the delivered command implementation and Homebrew-selected Beads/Dolt, not a reimplementation of their decisions.
 Create two repository fixtures, two independent worker actors, and distinct assigned destinations under a supported root.
-Use one explicit synthetic integration graph from all contexts; never select the real vita graph or initialize application stores.
+Initialize one synthetic integration graph explicitly during fixture setup. Use it from all contexts. Reserve a separate disposable root for wrong-store tests. Never select the real vita graph or initialize application stores.
 Supply the fixture BEADS_WORKSPACES root explicitly in each worker's command environment and verify its canonical selected store against the handoff.
 Keep Super and all application runtimes stopped throughout these tooling scenarios.
 
@@ -21,7 +21,8 @@ No task data, credentials, or local private logs are published.
 ## A1. Delivered Package and Side-Effect Boundary
 
 Install the candidate wrk package in an isolated setup and run its compatibility probe, ensure, context, and register without a TTY.
-Repeat dotfiles skill installation in disposable home directories.
+Run the v2.5.1 Bats regression suite, updating obsolete cleanup expectations where needed. Repeat dotfiles skill installation in disposable home directories.
+Exercise headless wrk with Beads and Dolt unavailable. Check both the JSON envelope and exit status against [the contract](contracts.md#small-json-surface), including a misspelled operation with --json, duplicate flags, mixed modes and a missing --json. Verify that a pre-2.6.0 binary receives only --version.
 
 Pass when the package advertises protocol 1, the portable skill resolves to one Homebrew-installed source, and repeated setup preserves unrelated configuration.
 No picker, tmux/aoe attachment, agent launch, network fetch, application startup, .env copying, port allocation, or trust change occurs during headless commands.
@@ -37,7 +38,8 @@ Move the checkout with supported git worktree move and inspect it again; separat
 Pass when calls identify the correct actual root/branch, repository identity is shared, the created workspace ID is stable through reuse/move, dirty files remain byte-for-byte intact, and recreation gets a new workspace ID.
 The branch has no unintended upstream, and no application .beads directory appears.
 Explicit registration of an old valid checkout is repeatable and preserves its content.
-Context outside Git succeeds as not_in_repository; invalid metadata yields an actionable error without replacement.
+Context outside Git succeeds as not_in_repository. Inspect unmanaged, detached and unborn worktrees without changing the index or creating metadata. Repeat with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE pointing at a different fixture and verify that fixture remains unchanged.
+Check that malformed records, orphaned workspace IDs and broken Git backlinks yield actionable errors without replacement. A valid repository ID with no workspace record permits explicit registration.
 
 ## A3. Concurrent Preparation and Conflicts
 
@@ -46,12 +48,14 @@ Then try a foreign/nonempty target, a branch at another destination, a case/Unic
 
 Pass when the identical race yields one Git worktree and one persisted workspace identity after any explicit busy retry.
 Every conflicting attempt refuses without overwriting files, resetting branches, adopting foreign identity, or silently choosing another destination.
+Also create from an existing free branch without a base. Check that supplying a base for that free branch fails before creation, while replaying a successful creation request after the base disappears still reuses the workspace.
+Test a nested destination through a symlinked ancestor and an unmanaged existing checkout. Neither can be adopted by ensure.
 The successful ensure results do not authorize two independent editors to share that workspace.
 
 ## A4. Actual Agent Dispatch and Isolation
 
 In the reference harness, have a coordinator persist handoff context and dispatch two independent editing workers with different actors, branches, and assigned worktrees.
-Each worker reports its actor, canonical editing directory, wrk context, and selected graph/store before its first edit.
+Each worker reports its actor, canonical editing directory, wrk context, and selected graph/store before claiming a distinct ready task. Verify both ownership and the initial workspace comment before the first edit.
 Have each create a different synthetic edit and inspect the other's tree.
 Also dispatch a read-only researcher without provisioning an editing worktree.
 
@@ -88,7 +92,8 @@ If the harness cannot support the intended context switch, report that limitatio
 Interrupt a worker after it owns a task, then deliberately resume the same logical session from its exact durable handoff context.
 Exercise the supported harness's compaction/context refresh and verify that context is actually retrievable afterward.
 Start a fresh independent session/fork, including a child without native identity hooks.
-Then test a missing/mismatched handoff, a changed graph root, and a context clear whose intent is ambiguous.
+Then test a missing/mismatched handoff, a replacement checkout at the same path and branch with a new workspace ID, and a context clear whose intent is ambiguous.
+Prepare a second root containing the same graph name. Switch BEADS_WORKSPACES to that root and require the worker to stop at --resolve-store before invoking bd. Test a missing store, traversal, an escaping symlink, inherited routing variables, duplicate --actor (including --actor=VALUE), a conflicting --author and a database override. Check that rejected inputs leave both stores untouched and preflight starts no service.
 
 Pass when deliberate continuation retains actor, workspace association, and claim without a hook or identity conversion.
 Fresh independent sessions get different actors.
@@ -101,11 +106,11 @@ Manual operator actor names still work when supplied explicitly; environment-onl
 Arrange a lost/failed response after a claim may have committed, then read the task from the same graph before deciding what to do.
 Fail a comment append after a successful claim, retain the exact note/evidence, and retry through explicit readback.
 Record evidence, confirm comment author/text, and close using a fresh owner/revision read.
-Introduce a reassignment/revision change before close.
+Use separate tasks for a lost successful close response and a reassignment between the final read and close. Capture the actual close attempts and subsequent task reads.
 
 Pass when uncertainty never authorizes a second worker or automatic transfer, a claimed task with pending evidence stays owned/open, and eventual evidence is visible before close.
 Identical comment duplicates after an uncertain result are acceptable.
-Revision conflict stops close against a changed task; no force-close, automatic reopen, or claim release occurs.
+Readback of an already closed task prevents a duplicate close. Revision conflict leaves the changed task with its new owner. No force-close, automatic reopen, or claim release occurs.
 No event-ID protocol or automated retry queue is needed to pass.
 
 ## A9. Process and Server Restart
@@ -121,11 +126,13 @@ Verify against disk-backed state, not an in-memory client fixture.
 
 Interrupt real preparation during Git creation and between Git success and metadata publication; use a blocked child or injectable process boundary in the implementation tests.
 Try the next command, inspect the preserved Git state, and deliberately repair/register/retry as appropriate.
+Hold the preparation lock past ten seconds and verify exit 5 without takeover, then release it and retry.
 Exercise the legacy cleaner against managed and UUID-rooted interrupted workflow paths, plus a dirty legacy candidate that normal Git removal refuses.
+In the same repository include a missing managed checkout eligible for pruning (confirm with a dry run), an unmanaged checkout registered between picker display and confirmation, and a clean disposable legacy control. Capture branch and backend teardown calls.
 
 Pass when incomplete state is visible, files/branches survive, no identity is fabricated over corruption, and a surviving mutation child retains exclusion until it finishes.
 No automatic replay/reset/removal/abandonment occurs.
-The cleaner skips protected paths, never force-removes the dirty candidate, and does not tear down branches/sessions before successful removal.
+The cleaner preserves the missing checkout’s administration and identity files, skips the newly registered selection and all other protected paths, and never force-removes the dirty candidate. Only the clean control is removed. Its branch and session teardown follow successful Git removal.
 Manual inspection is an expected first-release recovery step, not a failed automation requirement.
 
 ## A11. Rollback and Final Handoff
@@ -138,7 +145,7 @@ Do not exercise an old forced cleaner on protected roots or downgrade task datab
 
 ## Release Decision
 
-The implementation session records pass/fail and evidence for A1–A11, with live-harness results identified separately from process-level integration tests.
+Record pass, fail or unverified with evidence for A1–A11. Separate live-harness results from process-level integration tests. The full workflow requires all eleven scenarios, including live Codex dispatch and continuation, to pass before rollout.
 Any advertised path must satisfy the scenarios it claims; unexecuted harness paths are labeled unverified.
 A concrete failure of an included outcome blocks that path's release.
 Automatic rebind, hook-driven recovery, universal false-context detection, and other deferred features are not added merely to make this release appear more automatic.
