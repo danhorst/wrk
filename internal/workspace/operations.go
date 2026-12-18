@@ -230,7 +230,11 @@ func ensure(opts map[string]string) outcome {
 	}
 	return outcome{"created", c, assign(c, repository)}
 }
-func register(path string) outcome {
+func register(opts map[string]string) outcome {
+	path := opts["--repo"]
+	if _, guarded := opts["--expect-common-dir"]; guarded {
+		return registerGuarded(path, opts)
+	}
 	path = physical(path)
 	c := requireCheckout(path)
 	if c.root != path {
@@ -239,13 +243,19 @@ func register(path string) outcome {
 	lock := acquire(c)
 	defer lock.Close()
 	c = stable(c)
+	return publishRegistration(c, readRegistration(c))
+}
+func readRegistration(c *checkout) ids {
 	record := matching(c, registrations(c))
-	ids := identities(c)
+	current := identities(c)
+	if current.Workspace == "" && (record.locked || entry(filepath.Join(c.admin, "locked")) != nil) {
+		fail("conflict", "The unmanaged Git worktree is locked. Inspect the lock before registration.", c.root)
+	}
+	return current
+}
+func publishRegistration(c *checkout, ids ids) outcome {
 	if ids.Workspace != "" {
 		return outcome{"already_registered", c, ids}
-	}
-	if record.locked || entry(filepath.Join(c.admin, "locked")) != nil {
-		fail("conflict", "The unmanaged Git worktree is locked. Inspect the lock before registration.", path)
 	}
 	return outcome{"registered", c, assign(c, ids.Repository)}
 }

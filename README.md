@@ -89,6 +89,37 @@ The IDs live in Git administration directories and survive a worktree move.
 After an interruption, inspect the destination, branch and `git worktree list --porcelain` before retrying.
 See the [protocol and exit codes](spec/20261216-162003-wrk-agent-workspaces/contracts.md) or run `wrk --capabilities --json`.
 
+### Verify an assignment
+
+From the editor's working directory or a subdirectory, compare the checkout with the assignment saved during preparation.
+Use the physical root, exact local branch and both lowercase UUIDv4 IDs from the handoff.
+
+```sh
+wrk workspace verify --path "$root" --branch "$branch" \
+  --repository-id "$rid" --workspace-id "$wid" --json
+```
+
+`--path` is an expectation. Verification always reads the current checkout and accepts no `--repo` override.
+A match returns `workspace.verify` with result `matched` and the current context.
+A tuple mismatch lists the differing fields in `error.mismatches` using `path`, `branch`, `repository_id` and `workspace_id`.
+Exit codes are 1 for Git or I/O failures, 2 for usage, 3 for invalid expectations and 4 for conflicts.
+Stop on failure. Replacing the saved values with the current checkout's IDs would defeat the check.
+Use the picker without a query for a project named `workspace`, `skill` or `beads`.
+
+For a newly assigned native checkout without a workspace ID, confirm the physical root, common Git directory and branch against the assignment.
+Retain those values before registration. Include `--expect-repository-id "$rid"` whenever the repository already has an ID.
+
+```sh
+wrk --register --repo "$root" --expect-common-dir "$common" --expect-branch "$branch" --json
+```
+
+The guards apply to new and existing registrations under the preparation lock.
+External Git commands can still change a checkout. Check the returned details, retain the IDs and verify again before editing.
+Never register a replacement to recover a stale assignment.
+
+Automated callers must pin one packaged executable and check `--version` before `--capabilities --json`.
+The [skill](skills/wrk-workspaces/SKILL.md) describes the 2.6 baseline and the separate 2.7 requirements for `workspace_verify: 1` and `guarded_register: 1`.
+
 ### Install the optional agent skill
 
 The [workspace skill](skills/wrk-workspaces/SKILL.md) covers assignment, handoff and optional task tracking.

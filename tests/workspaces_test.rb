@@ -275,6 +275,8 @@ class WorkspacesTest < Minitest::Test
     assert_match(/\Awrk \d+\.\d+\.\d+(?:\+dev\.[0-9a-f]+(?:\.dirty)?)?\z/, version.stdout.strip)
     capabilities = envelope(wrk("--capabilities", "--json"), operation: "capabilities", result: "capabilities")
     assert_equal %w[context ensure register], capabilities.fetch("operations").sort
+    assert_equal 1, capabilities.fetch("workspace_verify")
+    assert_equal 1, capabilities.fetch("guarded_register")
     assert_equal false, capabilities["runtime_setup"]
     assert_nil capabilities["repository"]
     assert_nil capabilities["workspace"]
@@ -537,7 +539,197 @@ class WorkspacesTest < Minitest::Test
     assert_equal registered["workspace"], ensure_workspace("reused")["workspace"]
   end
 
+  def test_b1_verify_exact_assignment_without_writes
+    created = ensure_workspace
+    expected = assignment(created)
+    child = @destination / "subdirectory"
+    child.mkdir
+    (@destination / "tracked").binwrite("dirty\n")
+    (@destination / "untracked").binwrite("local\0data")
+    record = worktree_record(@destination)
+    protected_files = [@repo_record, record, record.dirname.dirname / "index",
+                       @destination / "tracked", @destination / "untracked"]
+    before = protected_files.map { |path| [path.binread, path.mtime] }
+    sentinel = @home / "unexpected-command"
+    %w[fzf tmux aoe bd dolt mise ssh ssh-add ssh-agent].each do |name|
+      command = @bin / name
+      command.write("#!/bin/sh\necho invoked >> \"$WRK_TEST_SENTINEL\"\nexit 99\n")
+      command.chmod(0o755)
+    end
+    @env["WRK_TEST_SENTINEL"] = sentinel.to_s
+
+    verify_conflict(expected, cwd: @root)
+    matched = envelope(verify(expected, cwd: child, env: {
+      "GIT_DIR" => (@other / ".git").to_s, "GIT_WORK_TREE" => @other.to_s,
+      "GIT_COMMON_DIR" => (@other / ".git").to_s, "GIT_INDEX_FILE" => sentinel.to_s
+    }), operation: "workspace.verify", result: "matched")
+    assert_equal created["repository"], matched["repository"]
+    assert_equal created["workspace"], matched["workspace"]
+    {
+      "path" => @other, "branch" => "some/other-branch",
+      "repository_id" => SecureRandom.uuid, "workspace_id" => SecureRandom.uuid
+    }.each do |field, value|
+      assert_equal [field], verify_conflict(expected.merge(field => value)).dig("error", "mismatches")
+    end
+    assert_equal before, protected_files.map { |path| [path.binread, path.mtime] }
+    refute_path_exists sentinel
+  end
+
+  def test_b1_verify_never_takes_a_preparation_lock_or_repairs_metadata
+    expected = assignment(ensure_workspace)
+    lock = @repo_record.dirname / "preparation.lock"
+    lock.open("r") do |held|
+      held.flock(File::LOCK_EX)
+      envelope(verify(expected), operation: "workspace.verify", result: "matched")
+    end
+    lock.unlink
+    record = worktree_record(@destination)
+    record.binwrite("{malformed")
+    verify_conflict(expected)
+    assert_equal "{malformed", record.binread
+    refute_path_exists lock
+
+    # A Git execution error is distinct from a bad expectation or a mismatch.
+    (@bin / "git").unlink
+    (@bin / "git").write("#!/bin/sh\nexit 128\n")
+    (@bin / "git").chmod(0o755)
+    envelope(verify(expected), operation: "workspace.verify", status: 1, error: "failed")
+    refute_path_exists lock
+  end
+
+  def test_b1_verify_rejects_changed_or_unmanaged_checkout
+    created = ensure_workspace
+    expected = assignment(created)
+    alternate = @root / "alternate"
+    ensure_workspace(path: alternate, branch: "codex/alternate")
+    assert_equal %w[branch path workspace_id],
+                 verify_conflict(expected, cwd: alternate).dig("error", "mismatches").sort
+    clone = @root / "clone"
+    git(@root, "clone", @repo, clone)
+    verify_conflict(expected, cwd: clone)
+    refute_path_exists clone / ".git" / "wrk"
+    nested = @destination / "nested"
+    git(@destination, "init", "--initial-branch=main", nested)
+    verify_conflict(expected, cwd: nested)
+    refute_path_exists nested / ".git" / "wrk"
+    FileUtils.remove_entry(nested)
+
+    git(@destination, "checkout", "--detach")
+    verify_conflict(expected)
+    git(@destination, "checkout", "-b", "codex/switched")
+    verify_conflict(expected)
+    git(@destination, "checkout", @branch)
+    backlink = worktree_record(@destination).dirname.dirname / "gitdir"
+    original_backlink = backlink.binread
+    backlink.binwrite("/nonexistent/worktree/.git\n")
+    verify_conflict(expected)
+    assert_equal "/nonexistent/worktree/.git\n", backlink.binread
+    backlink.binwrite(original_backlink)
+
+    moved = @root / "moved"
+    git(@repo, "worktree", "move", @destination, moved)
+    assert_equal ["path"], verify_conflict(expected, cwd: moved).dig("error", "mismatches")
+    git(@repo, "worktree", "remove", moved)
+    ensure_workspace(base: nil)
+    assert_equal ["workspace_id"], verify_conflict(expected).dig("error", "mismatches")
+  end
+
+  def test_b1_verify_requires_complete_unambiguous_arguments
+    expected = assignment(ensure_workspace)
+    args = verify_args(expected)
+    invalid_grammar = [
+      %w[workspace verify --json --path], args + ["--json"], args + ["--path", @destination],
+      args + ["--repo", @destination], args + ["--cwd", @destination], args + ["extra"]
+    ]
+    expected.each_key { |field| invalid_grammar << verify_args(expected.reject { |key| key == field }) }
+    invalid_grammar.each do |invalid|
+      envelope(wrk(*invalid, cwd: @destination), operation: "workspace.verify", status: 2, error: "usage")
+    end
+    missing_json = wrk(*args.reject { |arg| arg == "--json" }, cwd: @destination)
+    assert_equal 2, missing_json.status
+    assert_empty missing_json.stdout
+    { "path" => "relative", "branch" => "invalid branch", "repository_id" => "bad",
+      "workspace_id" => "bad" }.each do |field, value|
+      envelope(verify(expected.merge(field => value)), operation: "workspace.verify",
+               status: 3, error: "invalid_input")
+    end
+  end
+
+  def test_b1_guarded_registration_rechecks_native_checkout
+    common = @repo / ".git"
+    guards = ["--expect-common-dir", common, "--expect-branch", @branch]
+    args = ["--register", "--repo", @destination, "--json"]
+    @destination.dirname.mkpath
+    git(@repo, "worktree", "add", "-b", @branch, @destination)
+    initial = context(@destination)
+    refute initial.dig("workspace", "managed")
+    verify_conflict({"path" => @destination, "branch" => @branch,
+                     "repository_id" => SecureRandom.uuid, "workspace_id" => SecureRandom.uuid})
+    refute_path_exists @repo_record
+    refute_path_exists worktree_record(@destination)
+    git(@repo, "worktree", "remove", @destination)
+    git(@other, "worktree", "add", "-b", @branch, @destination)
+    envelope(wrk(*args, *guards), operation: "register", status: 4, error: "conflict")
+    refute_path_exists @other / ".git" / "wrk" / "repository.json"
+    refute_path_exists worktree_record(@destination)
+    git(@other, "worktree", "remove", @destination)
+    git(@repo, "worktree", "add", @destination, @branch)
+    child = @destination / "child"
+    child.mkdir
+    envelope(wrk("--register", "--repo", child, "--json", *guards),
+             operation: "register", status: 4, error: "conflict")
+
+    [guards.take(2), guards.drop(2), ["--expect-repository-id", SecureRandom.uuid]].each do |incomplete|
+      envelope(wrk(*args, *incomplete), operation: "register", status: 2, error: "usage")
+    end
+    git(@destination, "checkout", "-b", "codex/switched")
+    envelope(wrk(*args, *guards), operation: "register", status: 4, error: "conflict")
+    git(@destination, "checkout", @branch)
+    envelope(wrk(*args, *guards, "--expect-repository-id", SecureRandom.uuid),
+             operation: "register", status: 4, error: "conflict")
+    refute_path_exists @repo_record
+    refute_path_exists worktree_record(@destination)
+
+    (@destination / "tracked").binwrite("dirty\n")
+    (@destination / "untracked").binwrite("local\0data")
+    record = worktree_record(@destination)
+    files = [@destination / "tracked", @destination / "untracked", record.dirname.dirname / "index"]
+    before = files.map(&:binread)
+    registration = git(@repo, "worktree", "list", "--porcelain")
+    registered = envelope(wrk(*args, *guards), operation: "register", result: "registered")
+    rid = registered.dig("repository", "id")
+    identity = [@repo_record, record].map { |path| [path.binread, path.mtime] }
+    envelope(wrk(*args, *guards, "--expect-repository-id", SecureRandom.uuid),
+             operation: "register", status: 4, error: "conflict")
+    replay = envelope(wrk(*args, *guards, "--expect-repository-id", rid),
+                      operation: "register", result: "already_registered")
+    assert_equal registered["workspace"], replay["workspace"]
+    assert_equal registered["repository"], replay["repository"]
+    envelope(verify(assignment(registered)), operation: "workspace.verify", result: "matched")
+    assert_equal registration, git(@repo, "worktree", "list", "--porcelain")
+    assert_equal before, files.map(&:binread)
+    assert_equal identity, [@repo_record, record].map { |path| [path.binread, path.mtime] }
+  end
+
   private
+
+  def assignment(context)
+    workspace = context.fetch("workspace")
+    { "path" => workspace.fetch("path"), "branch" => workspace.fetch("branch"),
+      "repository_id" => context.fetch("repository").fetch("id"), "workspace_id" => workspace.fetch("id") }
+  end
+
+  def verify_args(expected)
+    ["workspace", "verify", "--json", *expected.flat_map { |field, value| ["--#{field.tr('_', '-')}", value] }]
+  end
+
+  def verify(expected, cwd: @destination, **options)
+    wrk(*verify_args(expected), cwd: cwd, **options)
+  end
+
+  def verify_conflict(expected, **options)
+    envelope(verify(expected, **options), operation: "workspace.verify", status: 4, error: "conflict")
+  end
 
   def find_command(name, path = ENV.fetch("PATH"))
     path.split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }.find do |candidate|

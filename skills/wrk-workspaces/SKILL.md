@@ -13,10 +13,17 @@ Keep requirements and acceptance in the reviewed spec. Do not import plans, publ
 
 Check the executable in each worker's environment, including after a resume.
 An older wrk can interpret an unknown flag as a picker search and try to update the SSH agent socket.
-Run only `wrk --version` first. Require a packaged release of at least 2.6.0 before using `wrk skill check` to verify the workspace protocol.
-Run both probes with null stdin, no controlling terminal and a shared five-second deadline.
-Require success, schema 1, operations ensure/context/register and `runtime_setup: false`.
-If PATH selects another version, use the verified package's absolute `bin/wrk` for all calls or stop.
+Pin one absolute executable for all calls. The examples use `wrk` for that path.
+Run `wrk --version` first. Only for a packaged release of at least 2.6.0 run `wrk --capabilities --json`.
+Use null stdin, no controlling terminal and one shared five-second deadline for the two probes.
+Require both to succeed. Check schema 1, operation and result `capabilities`, `ok: true`, null repository, workspace and error,
+operations including ensure/context/register and `runtime_setup: false`.
+
+For structured verification require packaged 2.7.0 or later and the integer `workspace_verify: 1`.
+For guarded registration require packaged 2.7.0 or later and the integer `guarded_register: 1`.
+Check each required field before that operation. A missing unrelated capability does not block a supported one.
+Stop on a malformed, missing or unsupported requirement, probe failure or timeout. A successful `skill check` alone is insufficient.
+Never downgrade a requested structured check or retry agent registration without guards.
 
 ## Coordinator
 
@@ -43,10 +50,36 @@ If PATH selects another version, use the verified package's absolute `bin/wrk` f
    For Beads, record graph name, absolute BEADS_WORKSPACES root and the canonical store path from `wrk beads`.
    Pass the exact note location to the worker. Update it with full task IDs, evidence and pending retries.
 
+## A new assignment to a native checkout
+
+Only for an explicitly assigned native checkout without a workspace ID, compare the editor attachment, physical root,
+common Git directory, attached branch and any repository ID from preflight with the coordinator's instructions.
+Use `wrk --context --json` in the actual editor directory. Stop if the assignment is ambiguous or disagrees.
+Never register a replacement when a previously assigned ID is missing or changed.
+
+Retain the confirmed physical paths and branch. Require guarded registration support and run the following command,
+adding `--expect-repository-id "$rid"` if the repository already has an ID.
+
+```sh
+wrk --register --repo "$root" --expect-common-dir "$common" --expect-branch "$branch" --json
+```
+
+Recheck the returned details against the independent expectations. Keep both IDs with the coordinator and harness,
+then verify from the editor before claiming or editing. Discovery and inspection alone never authorize registration.
+
 ## Worker checks
 
-Before claiming or editing, on each repository switch and after a resume, run `wrk --context --json` from the actual editor's working directory.
-Require a managed checkout matching the handoff's path, branch and both IDs.
+Before claiming or editing, on each repository switch and after a resume, select the intended repository from the retained handoff.
+Check the actual editor directory and, in Codex Desktop, its attachment. Use the saved physical root, branch and both IDs.
+Never derive expectations from the checkout under test. Run from the actual editor's working directory.
+
+```sh
+wrk workspace verify --path "$root" --branch "$branch" --repository-id "$rid" --workspace-id "$wid" --json
+```
+
+Require success with operation `workspace.verify`, result `matched` and the assigned managed checkout.
+Stop on any failure or timeout. Recheck after external changes.
+For the explicit manual 2.6 workflow only, run `wrk --context --json` and compare the managed path, attached branch and both IDs yourself.
 Report the match and actor to the coordinator. A subprocess changing directory does not move the editor.
 
 On deliberate continuation, use the retained actor only after confirming that the old worker is no longer independently active.

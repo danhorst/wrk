@@ -22,7 +22,7 @@ if [ -t 0 ] || read -r unexpected; then exit 10; fi
 if [ -n "$WRK_TEST_DELAY" ]; then sleep "$WRK_TEST_DELAY"; fi
 case "$*" in
  --version) printf 'wrk %s\n' "${WRK_TEST_VERSION:-2.6.0}" ;;
- '--capabilities --json') printf '{"schema_version":%s,"operation":"capabilities","result":"capabilities","ok":true,"repository":null,"workspace":null,"error":null,"runtime_setup":false,"operations":["ensure","context","register"]}\n' "${WRK_TEST_SCHEMA:-1}" ;;
+ '--capabilities --json') printf '{"schema_version":%s,"operation":"capabilities","result":"capabilities","ok":true,"repository":null,"workspace":null,"error":null,"runtime_setup":false,"operations":["ensure","context","register"]%s}\n' "${WRK_TEST_SCHEMA:-1}" "$WRK_TEST_FEATURES" ;;
  *) exit 9 ;;
 esac
 `
@@ -32,6 +32,7 @@ esac
 	t.Setenv("WRK_TEST_LOG", filepath.Join(filepath.Dir(path), "probes"))
 	t.Setenv("WRK_TEST_VERSION", "")
 	t.Setenv("WRK_TEST_SCHEMA", "")
+	t.Setenv("WRK_TEST_FEATURES", "")
 	t.Setenv("WRK_TEST_DELAY", "")
 	return root, func() (string, error) { return path, nil }
 }
@@ -218,4 +219,45 @@ func TestDetachedProbe(t *testing.T) {
 	must(t, err)
 	_, err = probe(executable, []string{"--wrk-test-detached"}, time.Now().Add(probeBudget))
 	must(t, err)
+}
+
+func TestStructuredOperationPreflight(t *testing.T) {
+	for feature, operation := range map[string][]string{
+		"workspace_verify": {"workspace", "verify", "--json"},
+		"guarded_register": {"--register", "--repo", "/fixture", "--expect-common-dir", "/fixture/.git", "--expect-branch", "main", "--json"},
+	} {
+		for _, tc := range []struct {
+			version, fields string
+			allowed         bool
+		}{
+			{"2.6.0", `,"` + feature + `":1`, false},
+			{"2.7.0", "", false},
+			{"2.7.0", `,"` + feature + `":"1"`, false},
+			{"2.7.0", `,"` + feature + `":2`, false},
+			{"2.7.0", `,"` + feature + `":0,"` + feature + `":1`, false},
+			{"2.7.0", `,"` + feature + `":1`, true},
+		} {
+			t.Run(feature+"/"+tc.version+tc.fields, func(t *testing.T) {
+				home, binary := fixture(t)
+				path, err := binary()
+				must(t, err)
+				t.Setenv("WRK_TEST_VERSION", tc.version)
+				t.Setenv("WRK_TEST_FEATURES", tc.fields)
+				err = verifyPackage(path, probeBudget, feature)
+				if (err == nil) != tc.allowed {
+					t.Fatalf("unexpected preflight result: %v", err)
+				}
+				want := "--version\n--capabilities --json\n"
+				if err == nil {
+					// The fixture logs and rejects every operation after the two probes.
+					if _, err := probe(path, operation, time.Now().Add(probeBudget)); err == nil {
+						t.Fatal("fixture accepted operation")
+					}
+					want += strings.Join(operation, " ") + "\n"
+				}
+				probeLog(t, want)
+				emptyHome(t, home)
+			})
+		}
+	}
 }

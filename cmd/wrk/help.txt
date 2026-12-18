@@ -19,7 +19,17 @@ Headless commands:
   wrk --ensure --repo PATH --branch BRANCH --path DEST [--base REF] --json
   wrk --context [--repo PATH] --json
   wrk --register --repo WORKTREE_ROOT --json
+  wrk --register --repo ROOT --expect-common-dir DIR --expect-branch BRANCH
+      [--expect-repository-id RID] --json
+  wrk workspace verify --path ROOT --branch BRANCH --repository-id RID
+      --workspace-id WID --json
   wrk --capabilities --json
+
+Verification reads the current checkout. Supply the assigned physical root,
+exact branch and both saved IDs. A mismatch exits 4. Guarded registration
+checks the physical root, Git common directory, branch and any supplied
+repository ID before adopting a checkout. Use the picker without a query
+to select a project named workspace, beads or skill.
 
 Hotkeys (in the project picker):
   ctrl-o                 Open a branch picker for the highlighted project;

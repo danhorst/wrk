@@ -53,6 +53,8 @@ func main() {
 func run(args []string, v string) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "workspace":
+			return workspace.Run(args)
 		case "beads":
 			return beads.Run(args[1:])
 		case "skill":

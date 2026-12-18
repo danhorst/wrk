@@ -229,7 +229,12 @@ func probe(executable string, flags []string, deadline time.Time) (string, error
 	}
 }
 
-func verifyPackage(executable string, budget time.Duration) error {
+// The manual skill only needs 2.6. Structured callers must request each
+// capability they intend to use, on the same pinned executable.
+func verifyPackage(executable string, budget time.Duration, required ...string) error {
+	if !filepath.IsAbs(executable) {
+		return errors.New("A pinned absolute wrk executable is required.")
+	}
 	deadline := time.Now().Add(budget)
 	version, err := probe(executable, []string{"--version"}, deadline)
 	if err != nil {
@@ -246,9 +251,22 @@ func verifyPackage(executable string, budget time.Duration) error {
 	if !json.Valid([]byte(output)) {
 		return errors.New("wrk did not return valid capability JSON.")
 	}
-	var protocol map[string]json.RawMessage
-	if json.Unmarshal([]byte(output), &protocol) != nil {
+	// Decoding directly into a map would accept the last of two conflicting
+	// capability versions. Reject ambiguous advertisements.
+	decoder := json.NewDecoder(strings.NewReader(output))
+	first, err := decoder.Token()
+	if err != nil || first != json.Delim('{') {
 		return errors.New("wrk did not advertise workspace protocol 1.")
+	}
+	protocol := map[string]json.RawMessage{}
+	for decoder.More() {
+		key, err := decoder.Token()
+		name, ok := key.(string)
+		var raw json.RawMessage
+		if err != nil || !ok || protocol[name] != nil || decoder.Decode(&raw) != nil {
+			return errors.New("Invalid or duplicate wrk capability field.")
+		}
+		protocol[name] = raw
 	}
 	for key, value := range map[string]string{
 		"schema_version": "1",
@@ -275,13 +293,19 @@ func verifyPackage(executable string, budget time.Duration) error {
 	var names []string
 	for _, raw := range operations {
 		var operation string
-		if json.Unmarshal(raw, &operation) == nil {
-			names = append(names, operation)
+		if json.Unmarshal(raw, &operation) != nil || operation == "" {
+			return errors.New("wrk did not advertise workspace protocol 1.")
 		}
+		names = append(names, operation)
 	}
 	for _, name := range []string{"ensure", "context", "register"} {
 		if !slices.Contains(names, name) {
 			return errors.New("wrk did not advertise workspace protocol 1.")
+		}
+	}
+	for _, feature := range required {
+		if compareRelease(match[1:3], []string{"2", "7"}) < 0 || string(protocol[feature]) != "1" {
+			return fmt.Errorf("A packaged wrk 2.7.0 or later advertising %s version 1 is required.", feature)
 		}
 	}
 	return nil

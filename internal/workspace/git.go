@@ -14,7 +14,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-type failure struct{ code, message, path string }
+type failure struct {
+	code, message, path string
+	mismatches          []string
+}
 
 func (e failure) Error() string {
 	if e.path == "" {
@@ -22,7 +25,7 @@ func (e failure) Error() string {
 	}
 	return e.message + " (" + e.path + ")"
 }
-func fail(code, message, path string) { panic(failure{code, message, path}) }
+func fail(code, message, path string) { panic(failure{code: code, message: message, path: path}) }
 func recoverError(err *error) {
 	if p := recover(); p != nil {
 		if e, ok := p.(failure); ok {
