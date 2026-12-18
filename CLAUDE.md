@@ -1,6 +1,9 @@
 # wrk
 
-Single-file bash script (`wrk`) that manages tmux sessions for git repos.
+Build with `make build`. The Go entrypoint in `cmd/wrk` dispatches headless commands before interactive setup.
+Keep Git identity, locks and cleanup validation in `internal/workspace`, session workflows in `internal/interactive`,
+and graph and installation logic in `internal/beads` and `internal/skill`.
+The embedded workflow and the Homebrew copy share `skills/wrk-workspaces/SKILL.md`.
 
 ## Testing an unreleased build
 
@@ -15,32 +18,20 @@ Symlinks the repo copy into `~/.local/bin` (override with `WRK_SHADOW_DIR`) and
 unlinks the Homebrew keg when its bin precedes that directory on PATH. The keg
 stays installed, so `off` restores it with `brew link`.
 
-The symlink points at the file, so edits are live — and a `git checkout` here
-changes `wrk` system-wide until it's switched off. Turn it off before `brew
-upgrade wrk`, or the upgrade won't take effect.
+Run `make build` after edits or branch changes. The symlink follows the rebuilt binary.
+Turn the shadow off before upgrading via Homebrew.
+Development builds stamp the Git revision and dirty state during compilation.
+The tap sets `main.version` and `main.skillRoot` at link time for release builds.
 
-`wrk --version` says which build it is: an installed one prints a bare `2.1.1`,
-a checkout prints `2.1.1+dev.<sha>`, and `.dirty` is appended when `wrk` itself
-has uncommitted edits. `pre-release status` reports the same string.
+## Tests
 
-## Unit tests
+Run `make test` for Go tests, vet, Bats cleanup tests and the workspace suite.
+Run `make integration` to include the disposable graph suite with Homebrew Beads and Dolt.
 
-```sh
-mise exec -- bats tests/   # or `bats tests/` if bats is already on PATH
-```
-
-`tests/test_helper.bash` sources `wrk` directly; a guard just above the
-subcommand dispatch (`if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then return 0; fi`)
-stops the interactive flow from running when the script is sourced instead of
-executed. Coverage today: the pure string functions (`branch_name`,
-`session_label`, `canon_dir`), the row/glyph helpers (`glyph_rank`,
-`rows_project_ind`, `rows_project_sessions`, `rows_worktree_ind`) against
-synthetic `$_ROWS` fixtures, `resolve_worktree` and `cmd_clean`'s
-merged/unmerged classification against scratch git repos, and `version_string`
-by running `wrk --version` as a subprocess against copied/symlinked checkouts
-(it keys off `$0`, so it can't be exercised by sourcing). `tmux`/`aoe`-coupled
-functions beyond the row helpers, and the interactive pickers themselves,
-aren't covered.
+The Minitest suite exercises the executable against disposable Git repositories,
+including real concurrent preparation, interrupted Git children and the
+ten-second lock timeout. It requires Ruby 3.2+ and no running services.
+Set `WRK_BIN` to an absolute path to exercise a candidate executable in either Ruby suite.
 
 ## Release process
 
@@ -52,8 +43,8 @@ Run the release script:
 ./scripts/release vX.Y.Z
 ```
 
-The script handles CHANGELOG promotion, commit, annotated tag, push, SHA256 fetch, and formula update.
+The script promotes the changelog, updates VERSION, commits, tags and pushes. The release workflow calculates the source checksum and updates the tap.
 
 Before running: populate `## [Unreleased]` in CHANGELOG.md with the release notes.
 
-The release commit contains only `wrk` and `CHANGELOG.md` — commit README or any other changes separately before running the script.
+The release commit contains only `VERSION` and `CHANGELOG.md` — commit README or any other changes separately before running the script.

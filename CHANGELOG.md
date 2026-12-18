@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Headless `--ensure`, `--context`, `--register` and `--capabilities` commands with JSON output and local worktree IDs.
+- Optional `wrk beads` integration for named graphs, explicit actors and Mermaid export. It finds `bd` and `dolt` on PATH or through Homebrew.
+- `wrk skill` for per-harness installation and removal, independent of Beads.
+- The `wrk-workspaces` skill for assigning agent worktrees and coordinating optional Beads claims across repositories.
+
+### Changed
+- `--clean` protects managed workspaces, rechecks selections and preserves sessions and branches when Git refuses removal. Automatic pruning and forced removal are disabled.
+- wrk now ships as one Go executable with embedded help and skill content. Manual builds require Go 1.25+. Ruby and jq are no longer runtime dependencies.
+
 ## [2.5.1] - 2026-09-16
 
 ### Fixed

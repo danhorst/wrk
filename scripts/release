@@ -17,7 +17,7 @@ VERSION="$1"
 cd "$REPO_ROOT"
 
 # Ensure working tree is clean (CHANGELOG aside)
-DIRTY=$(git status --porcelain | grep -vE '^.. (CHANGELOG|wrk)' || true)
+DIRTY=$(git status --porcelain | grep -vE '^.. CHANGELOG\.md$' || true)
 [ -n "$DIRTY" ] && { echo "Error: uncommitted changes present"; git status --short; exit 1; }
 
 # Ensure [Unreleased] has content to promote
@@ -30,8 +30,8 @@ BARE="${VERSION#v}"
 
 echo "Releasing $VERSION ($TODAY)..."
 
-# 1. Bump version in wrk script
-sd 'VERSION="[0-9]+\.[0-9]+\.[0-9]+"' "VERSION=\"$BARE\"" "$REPO_ROOT/wrk"
+# 1. Update the embedded base version
+printf '%s\n' "$BARE" > VERSION
 
 # 2. Promote [Unreleased] → [VERSION] in CHANGELOG
 sd '## \[Unreleased\]' "## [Unreleased]\n\n## [$BARE] - $TODAY" "$CHANGELOG"
@@ -44,7 +44,7 @@ sd "\[Unreleased\]: https://github\.com/danhorst/wrk/compare/.*\.\.\.HEAD" \
    "$CHANGELOG"
 
 # 3. Commit and tag
-git add wrk CHANGELOG.md
+git add VERSION CHANGELOG.md
 git commit -m "Release $VERSION"
 git tag -a "$VERSION" -m "$VERSION"
 

@@ -1,0 +1,565 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "json"
+require "minitest/autorun"
+require "open3"
+require "pathname"
+require "rbconfig"
+require "securerandom"
+require "timeout"
+require "tmpdir"
+
+class WorkspacesTest < Minitest::Test
+  WRK = File.realpath(ENV.fetch("WRK_BIN", File.expand_path("../wrk", __dir__)))
+  COMMAND_TIMEOUT = 20
+  UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
+  Result = Data.define(:args, :status, :stdout, :stderr)
+
+  class Command
+    attr_reader :pid
+
+    def initialize(env, args, cwd:)
+      @args = args.map(&:to_s)
+      stdin, stdout, stderr, @waiter = Open3.popen3(env, *@args, unsetenv_others: true, chdir: cwd, pgroup: true)
+      @pid = @waiter.pid
+      stdin.close
+      @stdout = read_in_background(stdout)
+      @stderr = read_in_background(stderr)
+    end
+
+    def finished?
+      !@waiter.alive?
+    end
+
+    def wait
+      Timeout.timeout(COMMAND_TIMEOUT) { @waiter.value }
+    end
+
+    def result
+      Timeout.timeout(COMMAND_TIMEOUT) do
+        Result.new(@args, @waiter.value.exitstatus, @stdout.value, @stderr.value)
+      end
+    end
+
+    def kill
+      Process.kill("KILL", pid)
+    end
+
+    def stop
+      return if [@waiter, @stdout, @stderr].none?(&:alive?)
+
+      begin
+        Process.kill("KILL", -pid)
+      rescue Errno::ESRCH
+        # All members of the process group have already exited.
+      end
+      result
+    end
+
+    private
+
+    def read_in_background(stream)
+      Thread.new do
+        stream.binmode.read.force_encoding(Encoding::UTF_8)
+      ensure
+        stream.close
+      end
+    end
+  end
+
+  def setup
+    @commands = []
+    @root = Pathname.new(Dir.mktmpdir("wrk-workspaces-")).realpath
+    @home = @root / "home"
+    @home.mkdir
+    @bin = @root / "bin"
+    @bin.mkdir
+    @git = find_command("git")
+    File.symlink(@git, @bin / "git")
+    File.symlink(find_command("bash"), @bin / "bash")
+    File.symlink(RbConfig.ruby, @bin / "ruby")
+    @env = {
+      "HOME" => @home.to_s,
+      "XDG_CONFIG_HOME" => (@home / ".config").to_s,
+      "PATH" => [@bin, "/usr/bin", "/bin"].join(File::PATH_SEPARATOR),
+      "GIT_CONFIG_NOSYSTEM" => "1",
+      "GIT_CONFIG_GLOBAL" => File::NULL,
+      "GIT_TERMINAL_PROMPT" => "0",
+      "GIT_AUTHOR_NAME" => "Test Worker",
+      "GIT_AUTHOR_EMAIL" => "test@example.invalid",
+      "GIT_COMMITTER_NAME" => "Test Worker",
+      "GIT_COMMITTER_EMAIL" => "test@example.invalid",
+      "WRK_PROJECT_ROOT" => (@home / "projects").to_s,
+      "WRK_WORKTREE_ROOT" => (@home / "default-worktrees").to_s,
+      "WRK_BACKEND" => "aoe"
+    }
+    @repo = init_repo("source")
+    @other = init_repo("other")
+    @repo_record = @repo / ".git" / "wrk" / "repository.json"
+    @destination = @root / "assigned" / SecureRandom.uuid / @repo.basename
+    @branch = "codex/workspace"
+  end
+
+  def teardown
+    @commands.reverse_each(&:stop)
+  ensure
+    FileUtils.remove_entry(@root) if @root&.exist?
+  end
+
+  def test_a1_headless_protocol_and_side_effect_boundary
+    sentinel = @root / "unexpected-command"
+    %w[fzf tmux aoe claude codex mise ssh ssh-add ssh-agent].each do |name|
+      command = @bin / name
+      command.write(<<~SH)
+        #!/bin/sh
+        printf '%s\n' "$0" >> "$WRK_TEST_SENTINEL"
+        exit 99
+      SH
+      command.chmod(0o755)
+    end
+    @env["WRK_TEST_SENTINEL"] = sentinel.to_s
+    @env["SSH_AUTH_SOCK"] = (@root / "test-ssh-socket").to_s
+    %w[bd beads dolt].each { |name| assert_nil find_command(name, @env.fetch("PATH")) }
+
+    version = wrk("--version")
+    assert_equal 0, version.status, version.stderr
+    assert_match(/\Awrk \d+\.\d+\.\d+(?:\+dev\.[0-9a-f]+(?:\.dirty)?)?\z/, version.stdout.strip)
+    capabilities = envelope(wrk("--capabilities", "--json"), operation: "capabilities", result: "capabilities")
+    assert_equal %w[context ensure register], capabilities.fetch("operations").sort
+    assert_equal false, capabilities["runtime_setup"]
+    assert_nil capabilities["repository"]
+    assert_nil capabilities["workspace"]
+
+    bad_options = [
+      [%w[--ensuer --json], nil],
+      [%w[--context --json --json], "context"],
+      [["--context", "--json", "--repo", @repo, "--repo", @other], "context"],
+      [%w[--context --json --repo], "context"],
+      [%w[--context --json --branch unneeded], "context"],
+      [%w[--context --json --list], "context"],
+      [%w[--ensure --context --json], nil],
+      [%w[--context --context --json], "context"]
+    ]
+    bad_options.each do |args, operation|
+      envelope(wrk(*args), operation: operation, status: 2, error: "usage")
+    end
+    missing_json = wrk("--context")
+    assert_equal 2, missing_json.status
+    assert_empty missing_json.stdout
+    refute_empty missing_json.stderr.strip
+
+    hook = @repo / ".git" / "hooks" / "post-checkout"
+    hook.write(<<~SH)
+      #!/bin/sh
+      printf 'post-checkout\n' >> "$WRK_TEST_SENTINEL"
+    SH
+    hook.chmod(0o755)
+    git(@repo, "remote", "add", "origin", "ssh://example.invalid/unavailable")
+    (@repo / ".env").binwrite("secret=local-only\n")
+    ensure_workspace
+    context(@destination)
+    register(@repo)
+    refute_path_exists sentinel
+    refute_path_exists @destination / ".env"
+    refute_path_exists @destination / ".beads"
+    assert_empty @home.children
+  end
+
+  def test_a2_create_reuse_move_and_recreate
+    git(@repo, "branch", "local-base")
+    git(@repo, "config", "branch.autoSetupMerge", "always")
+    created = ensure_workspace(base: "local-base")
+    assert_workspace(created, path: @destination, branch: @branch, kind: "linked", managed: true)
+    assert_equal (@repo / ".git").to_s, created.dig("repository", "common_git_dir")
+    assert_match UUID, created.dig("repository", "id")
+    refute_equal created.dig("repository", "id"), created.dig("workspace", "id")
+    assert_equal git(@repo, "rev-parse", "local-base"), git(@destination, "rev-parse", "HEAD")
+    assert_empty git(@destination, "for-each-ref", "--format=%(upstream)", "refs/heads/#{@branch}")
+    refute_path_exists @destination / ".beads"
+
+    child = @destination / "subdir"
+    child.mkdir
+    (@destination / "tracked").binwrite("edited\0\n")
+    (child / "untracked").binwrite("new\r\n")
+    assert_equal created["workspace"], context(child)["workspace"]
+    sibling = @root / "sibling"
+    git(@repo, "worktree", "add", "-b", "sibling", sibling, "main")
+    reused = ensure_workspace("reused", repo: sibling, base: "local-base")
+    assert_equal created["workspace"], reused["workspace"]
+    assert_equal created["repository"], reused["repository"]
+    assert_equal "edited\0\n", (@destination / "tracked").binread
+    assert_equal "new\r\n", (child / "untracked").binread
+
+    moved = @root / "moved"
+    git(@repo, "worktree", "move", @destination, moved)
+    moved_context = context(moved / child.basename, explicit: true)
+    assert_equal created["workspace"].merge("path" => moved.to_s), moved_context["workspace"]
+    assert_equal created["repository"], moved_context["repository"]
+    git(@repo, "worktree", "remove", "--force", moved)
+    git(@repo, "worktree", "add", @destination, @branch)
+    unmanaged = context(@destination)
+    assert_workspace(unmanaged, path: @destination, branch: @branch, kind: "linked", managed: false)
+    assert_equal created["repository"], unmanaged["repository"]
+    (@destination / "tracked").binwrite("keep old checkout contents\n")
+    registered = register(@destination)
+    refute_equal created.dig("workspace", "id"), registered.dig("workspace", "id")
+    assert_equal registered["workspace"], register(@destination, "already_registered")["workspace"]
+    assert_equal "keep old checkout contents\n", (@destination / "tracked").binread
+  end
+
+  def test_a2_read_only_context_and_inherited_git_overrides
+    outside = envelope(wrk("--context", "--json"), operation: "context", result: "not_in_repository")
+    assert_nil outside["repository"]
+    assert_nil outside["workspace"]
+    unborn = init_repo("unborn", commit: false)
+    git(@other, "checkout", "--detach")
+    other_git = @other / ".git"
+    original_index = (other_git / "index").binread
+    original_refs = git(@other, "show-ref")
+    overrides = {
+      "GIT_DIR" => other_git.to_s,
+      "GIT_WORK_TREE" => @other.to_s,
+      "GIT_INDEX_FILE" => (other_git / "index").to_s,
+      "GIT_OBJECT_DIRECTORY" => (other_git / "objects").to_s
+    }
+    [[@repo, "main", overrides], [unborn, nil, {}], [@other, nil, {}]].each do |repo, branch, env|
+      git_dir = repo / ".git"
+      index = git_dir / "index"
+      before = [index.binread, index.mtime] if index.exist?
+      info = context(repo, env: env)
+      assert_workspace(info, path: repo, branch: branch, kind: "main", managed: false)
+      assert_equal({ "id" => nil, "common_git_dir" => git_dir.to_s }, info["repository"])
+      after = [index.binread, index.mtime] if index.exist?
+      assert_optional_equal before, after
+      refute_path_exists git_dir / "wrk"
+    end
+
+    registered = envelope(wrk("--register", "--repo", @repo, "--json", env: overrides, cwd: @other),
+                          operation: "register", result: "registered")
+    created = envelope(wrk(*ensure_args, env: overrides, cwd: @other), operation: "ensure", result: "created")
+    assert_equal registered["repository"], created["repository"]
+    assert_equal original_index, (other_git / "index").binread
+    assert_equal original_refs, git(@other, "show-ref")
+    refute_path_exists other_git / "wrk"
+  end
+
+  def test_a2_corrupt_records_and_backlinks_are_preserved
+    created = ensure_workspace
+    workspace_record = worktree_record(@destination)
+    original_repo = @repo_record.binread
+    original_workspace = workspace_record.binread
+    backlink = workspace_record.dirname.dirname / "gitdir"
+    original_backlink = backlink.binread
+    cases = [
+      [@repo_record, "not JSON\n"],
+      [workspace_record, "{}\n"],
+      [@repo_record, nil],
+      [backlink, "/no/such/worktree/.git\n"]
+    ]
+    cases.each do |record, replacement|
+      replacement ? record.binwrite(replacement) : record.unlink
+      %w[context register].each do |operation|
+        envelope(wrk("--#{operation}", "--repo", @destination, "--json"),
+                 operation: operation, status: 4, error: "conflict")
+      end
+      conflict
+      assert_optional_equal replacement, record.exist? ? record.binread : nil
+      @repo_record.binwrite(original_repo)
+      workspace_record.binwrite(original_workspace)
+      backlink.binwrite(original_backlink)
+    end
+    assert_equal created["workspace"], context(@destination)["workspace"]
+  end
+
+  def test_a3_two_independent_preparations_converge
+    calls = Array.new(2) { start_wrk(*ensure_args) }
+    results = calls.map do |call|
+      process = call.result
+      if process.status == 5
+        envelope(process, operation: "ensure", status: 5, error: "busy")
+        process = wrk(*ensure_args)
+      end
+      result = JSON.parse(process.stdout).fetch("result")
+      envelope(process, operation: "ensure", result: result)
+    end
+    first, second = results
+    assert_equal %w[created reused], results.map { |value| value.fetch("result") }.sort
+    assert_equal first["workspace"], second["workspace"]
+    assert_equal first["repository"], second["repository"]
+    registrations = git(@repo, "worktree", "list", "--porcelain").lines(chomp: true)
+    assert_equal 1, registrations.count("worktree #{@destination}")
+    assert_equal 1, registrations.count("branch refs/heads/#{@branch}")
+    identity = JSON.parse(worktree_record(@destination).binread)
+    assert_equal first.dig("workspace", "id"), identity["workspace_id"]
+  end
+
+  def test_a3_conflicting_workspace_destinations_and_branches
+    created = ensure_workspace(branch: "codex/Café")
+    branch = created.dig("workspace", "branch")
+    commit = git(@destination, "rev-parse", "HEAD")
+    other_path = @root / "elsewhere"
+    conflict(path: other_path, branch: branch)
+    conflict(path: other_path, branch: branch.upcase)
+    conflict(path: other_path, branch: "codex/Cafe\u0301")
+    refute_path_exists other_path
+    conflict(path: @destination.dirname / @destination.basename.to_s.upcase, branch: branch)
+    conflict(path: @other, branch: "codex/foreign")
+    assert_equal "initial\n", (@other / "tracked").binread
+
+    nonempty = @root / "nonempty"
+    nonempty.mkdir
+    (nonempty / "keep").binwrite("keep\0me")
+    conflict(path: nonempty, branch: "codex/nonempty")
+    assert_equal "keep\0me", (nonempty / "keep").binread
+
+    copied = @root / "copied"
+    FileUtils.cp_r(@destination, copied)
+    conflict(path: copied, branch: "codex/copied")
+    envelope(wrk("--context", "--repo", copied, "--json"),
+             operation: "context", status: 4, error: "conflict")
+    assert_equal (@destination / ".git").binread, (copied / ".git").binread
+
+    unmanaged = @root / "unmanaged"
+    git(@repo, "worktree", "add", "-b", "legacy", unmanaged, "main")
+    conflict(path: unmanaged, branch: "legacy", base: nil)
+    refute_path_exists worktree_record(unmanaged)
+
+    symlink = @root / "alias"
+    symlink.make_symlink(@destination)
+    conflict(path: symlink / "nested" / "destination", branch: "codex/symlink")
+    conflict(path: @destination / "nested", branch: "codex/nested")
+    refute_path_exists @destination / "nested"
+    assert_equal commit, git(@destination, "rev-parse", "HEAD")
+    assert_equal created["workspace"], context(@destination)["workspace"]
+  end
+
+  def test_a3_existing_branch_and_creation_only_base
+    git(@repo, "branch", @branch)
+    conflict
+    refute_path_exists @destination
+    assert_equal git(@repo, "rev-parse", "main"), git(@repo, "rev-parse", @branch)
+    ensure_workspace(base: nil)
+
+    second_path = @root / "ephemeral-base"
+    git(@repo, "branch", "ephemeral")
+    args = { path: second_path, branch: "codex/second", base: "ephemeral" }
+    created = ensure_workspace(**args)
+    git(@repo, "branch", "-D", "ephemeral")
+    assert_equal created["workspace"], ensure_workspace("reused", **args)["workspace"]
+  end
+
+  def test_a10_interrupted_git_child_retains_lock_until_completion
+    command, release, completed = git_boundary("before")
+    command.kill
+    assert_equal Signal.list.fetch("KILL"), command.wait.termsig
+    started = monotonic
+    envelope(wrk(*ensure_args), operation: "ensure", status: 5, error: "busy")
+    assert_operator monotonic - started, :>=, 9.5
+    refute_path_exists @destination
+    refute_equal 0, git_process(@repo, "show-ref", "--verify", "refs/heads/#{@branch}").status
+
+    FileUtils.touch(release)
+    command.result
+    wait_until("Git did not complete once the blocked child was released") do
+      completed.exist? && completed.read.include?("exit=")
+    end
+    assert completed.read.end_with?("exit=0\n"), completed.read
+    preserved = context(@destination)
+    assert_workspace(preserved, path: @destination, branch: @branch, kind: "linked", managed: false)
+    conflict
+    registered = register(@destination)
+    assert_equal registered["workspace"], ensure_workspace("reused")["workspace"]
+  end
+
+  def test_a10_interrupt_after_git_success_preserves_unmanaged_checkout
+    command, release, = git_boundary("after")
+    assert_equal @branch, git(@destination, "branch", "--show-current")
+    (@destination / "user-file").binwrite("operator data\n")
+    command.kill
+    assert_equal Signal.list.fetch("KILL"), command.wait.termsig
+    FileUtils.touch(release)
+    command.result
+
+    refute_path_exists worktree_record(@destination)
+    assert_workspace(context(@destination), path: @destination, branch: @branch, kind: "linked", managed: false)
+    conflict
+    registered = register(@destination)
+    assert_equal "operator data\n", (@destination / "user-file").binread
+    assert_equal registered["workspace"], ensure_workspace("reused")["workspace"]
+  end
+
+  private
+
+  def find_command(name, path = ENV.fetch("PATH"))
+    path.split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }.find do |candidate|
+      File.file?(candidate) && File.executable?(candidate)
+    end
+  end
+
+  def start_command(*args, cwd: @root, env: {})
+    command = Command.new(@env.merge(env), args, cwd: cwd)
+    @commands << command
+    command
+  end
+
+  def git_process(repo, *args)
+    start_command(@git, "-C", repo, *args).result
+  end
+
+  def git(repo, *args)
+    result = git_process(repo, *args)
+    assert_equal 0, result.status, result.inspect
+    result.stdout.strip
+  end
+
+  def init_repo(name, commit: true)
+    repo = @root / name
+    repo.mkdir
+    git(repo, "init", "--initial-branch=main")
+    if commit
+      (repo / "tracked").binwrite("initial\n")
+      git(repo, "add", "tracked")
+      git(repo, "commit", "-m", "Initial commit")
+    end
+    repo
+  end
+
+  def worktree_record(worktree)
+    Pathname.new(git(worktree, "rev-parse", "--absolute-git-dir")) / "wrk" / "workspace.json"
+  end
+
+  def ensure_args(repo: @repo, path: @destination, branch: @branch, base: "main")
+    args = ["--ensure", "--repo", repo, "--branch", branch, "--path", path, "--json"]
+    args.concat(["--base", base]) if base
+    args
+  end
+
+  def start_wrk(*args, **options)
+    start_command(WRK, *args, **options)
+  end
+
+  def wrk(*args, **options)
+    start_wrk(*args, **options).result
+  end
+
+  def assert_optional_equal(expected, actual, detail = nil)
+    if expected.nil?
+      assert_nil actual, detail
+    else
+      assert_equal expected, actual, detail
+    end
+  end
+
+  def envelope(process, operation:, result: nil, status: 0, error: nil)
+    evidence = process.inspect
+    assert_equal status, process.status, evidence
+    assert process.stdout.end_with?("\n"), evidence
+    assert_equal 1, process.stdout.lines.length, evidence
+    payload = JSON.parse(process.stdout)
+    assert_equal 1, payload.fetch("schema_version")
+    assert_optional_equal operation, payload.fetch("operation")
+    assert_equal status.zero?, payload.fetch("ok")
+    assert_optional_equal result, payload.fetch("result")
+    assert payload.key?("repository")
+    assert payload.key?("workspace")
+    if status.zero?
+      assert_nil payload.fetch("error")
+    else
+      assert_nil payload["repository"]
+      assert_nil payload["workspace"]
+      failure = payload.fetch("error")
+      assert_equal error, failure.fetch("code")
+      refute_empty failure.fetch("message").strip
+      path = failure.fetch("path")
+      assert(path.nil? || path.is_a?(String))
+    end
+    payload
+  end
+
+  def ensure_workspace(result = "created", **options)
+    envelope(wrk(*ensure_args(**options)), operation: "ensure", result: result)
+  end
+
+  def conflict(**options)
+    envelope(wrk(*ensure_args(**options)), operation: "ensure", status: 4, error: "conflict")
+  end
+
+  def register(path, result = "registered")
+    envelope(wrk("--register", "--repo", path, "--json"), operation: "register", result: result)
+  end
+
+  def context(path, explicit: false, env: {})
+    process = if explicit
+                wrk("--context", "--repo", path, "--json", cwd: @other, env: env)
+              else
+                wrk("--context", "--json", cwd: path, env: env)
+              end
+    envelope(process, operation: "context", result: "context")
+  end
+
+  def assert_workspace(payload, path:, branch:, kind:, managed:)
+    workspace = payload.fetch("workspace")
+    assert_equal path.to_s, workspace.fetch("path")
+    assert_optional_equal branch, workspace.fetch("branch")
+    assert_equal kind, workspace.fetch("kind")
+    assert_equal managed, workspace.fetch("managed")
+    if managed
+      assert_match UUID, workspace.fetch("id")
+    else
+      assert_nil workspace.fetch("id")
+    end
+  end
+
+  def monotonic
+    Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
+  def wait_until(message)
+    deadline = monotonic + COMMAND_TIMEOUT
+    until yield
+      flunk message if monotonic >= deadline
+      sleep 0.025
+    end
+  end
+
+  def git_boundary(phase)
+    marker = @root / "mutation-blocked"
+    release = @root / "release-mutation"
+    completed = @root / "mutation.log"
+    shim = @bin / "git"
+    shim.unlink
+    shim.write(<<~RUBY_SHIM)
+      #!#{RbConfig.ruby}
+      git = #{@git.inspect}
+      phase = ENV["WRK_TEST_GIT_PHASE"]
+      unless phase && ARGV.each_cons(2).any? { |args| args == %w[worktree add] }
+        exec(git, *ARGV, close_others: false)
+      end
+
+      if phase == "after"
+        system(git, *ARGV, close_others: false)
+        exit($?.exitstatus || 1) unless $?.success?
+      end
+      File.write(#{marker.to_s.inspect}, "")
+      sleep 0.025 until File.exist?(#{release.to_s.inspect})
+      if phase == "before"
+        # Keep Git's progress available if its parent closes the pipes.
+        status = File.open(#{completed.to_s.inspect}, "w") do |log|
+          system(git, *ARGV, out: log, err: log, close_others: false)
+          code = $?.exitstatus || 1
+          log.puts("exit=#{'#{code}'}")
+          code
+        end
+        exit(status)
+      end
+    RUBY_SHIM
+    shim.chmod(0o755)
+    command = start_wrk(*ensure_args, env: { "WRK_TEST_GIT_PHASE" => phase })
+    wait_until("wrk did not reach the Git mutation boundary") do
+      flunk "wrk exited before reaching Git mutation: #{command.result.inspect}" if command.finished?
+      marker.exist?
+    end
+    [command, release, completed]
+  end
+end

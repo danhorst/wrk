@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Point `wrk` at this working tree instead of the Homebrew build, so an
-# unreleased version can be exercised in place. The link is to the file, not a
-# copy, so edits take effect immediately — which also means a `git checkout`
-# here changes `wrk` system-wide until this is switched back off.
+# Build and link the development binary. Rebuild after changing source files.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -68,6 +65,7 @@ status() {
 }
 
 turn_on() {
+  (cd "$REPO_ROOT" && go build -o wrk ./cmd/wrk)
   [ -x "$TARGET" ] || { echo "Error: $TARGET is not executable"; exit 1; }
 
   local si bi bin resolved

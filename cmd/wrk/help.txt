@@ -1,0 +1,95 @@
+wrk — tmux session manager for git projects
+
+Usage:
+  wrk [query]            Fuzzy-select a project (query pre-fills the search)
+  wrk <project> <label>  Open or create a labeled sub-project session
+  wrk --list             List all worktrees and their status
+  wrk --clean            Review and remove worktrees for merged branches
+  wrk --kill [query]     Pick a session to terminate (query pre-fills the search)
+  wrk --version          Show version (+dev.<sha> when run from a checkout)
+  wrk --help             Show this help
+
+Optional agent workflows (Beads is only needed for graph commands):
+  wrk skill check
+  wrk skill install|uninstall codex|claude|copilot
+  wrk beads GRAPH --actor ACTOR COMMAND [ARGS...]
+  wrk beads --help       Graph selection and optional Beads dependencies
+
+Headless commands:
+  wrk --ensure --repo PATH --branch BRANCH --path DEST [--base REF] --json
+  wrk --context [--repo PATH] --json
+  wrk --register --repo WORKTREE_ROOT --json
+  wrk --capabilities --json
+
+Hotkeys (in the project picker):
+  ctrl-o                 Open a branch picker for the highlighted project;
+                         creates a worktree-backed session for the chosen branch
+  ctrl-t                 Open a named session for the highlighted project
+                         in the same directory (no worktree)
+  ctrl-x                 Switch to a picker of all live sessions
+  ctrl-d                 Terminate the highlighted project's session, after a
+                         prompt; drops into a picker when it has more than one
+
+Hotkeys (in the session pickers):
+  ctrl-d                 Terminate the highlighted session, after a prompt.
+                         Under aoe the record goes to aoe's trash and is
+                         restorable with `aoe session restore`; the worktree
+                         and branch are left for --clean. Without aoe the
+                         tmux session is killed outright.
+
+Session indicators (project picker, branch picker, session pickers, --list):
+  ✖                      Agent hit an error
+  ●                      Agent is waiting on you
+  ◆                      Session is currently attached
+  ◐                      Agent is working
+  ◇                      Session exists but is idle or stopped
+  (none)                 No active session
+
+A project row shows the most urgent indicator among its own sessions and
+those of its worktrees, so a branch waiting on input outranks an attached
+session elsewhere in the project. ✖ ● ◐ need aoe: they come from the status
+file its hooks write, so they appear whether or not aoe itself is running.
+
+Labeled sessions are backed by a git worktree in WRK_WORKTREE_ROOT.
+If a branch matching <label> exists locally or on origin, it is checked
+out into the worktree. Otherwise a new branch is created from HEAD.
+
+Each new worktree receives a unique WRK_PORT (written to its .env) and
+inherits a copy of the parent project's .env at creation time. If mise
+is installed, the worktree is automatically trusted so .env loads in
+the shell. Without mise, WRK_PORT is set but won't auto-load.
+
+--clean offers unmanaged legacy worktrees for normal Git removal. After
+removal it deletes the local branch if fully merged and drops the session,
+killing the tmux session or purging aoe records rooted in the worktree.
+
+Vaults (PKM workspaces — Obsidian vaults, OKF Knowledge Bundles) are
+non-git directories. Flag one by creating a marker file (default
+.wrk-vault) at its root, then point WRK_VAULT_ROOTS at the vault or at a
+folder of vaults. Vaults appear in the picker tagged with 📓; selecting
+one opens a plain session (no worktree, branch, or WRK_PORT).
+
+wrk uses plain tmux sessions by default. Set WRK_BACKEND=aoe (or auto to detect
+it) to hand session lifecycle to Agent of Empires (aoe): wrk still discovers
+projects, picks branches, and provisions worktrees, then hands the path to `aoe
+add`. Worktree sessions launch claude; project and vault sessions open a shell.
+Sessions are matched by path and title.
+
+aoe only launches agents from its own allowlist, so shell sessions need a
+custom agent declared in its config.toml. wrk also exports the SSH agent
+symlink before handing off; forward it with a bare passthrough entry:
+
+  environment = ["SSH_AUTH_SOCK"]
+
+  [session]
+  custom_agents = { shell = "zsh" }
+
+Leave aoe's tmux.socket_name unset so both kinds of session share one server.
+Without aoe, wrk creates and attaches tmux sessions itself.
+
+Environment:
+  WRK_BACKEND        Session backend: tmux (default), auto, or aoe
+  WRK_PROJECT_ROOT   Root directory to scan for git repos (default: ~/git)
+  WRK_WORKTREE_ROOT  Root directory for worktrees (default: ~/.wrk/worktrees)
+  WRK_VAULT_ROOTS    Colon-separated vaults or folders of vaults (default: unset)
+  WRK_VAULT_MARKER   Filename that flags a vault root (default: .wrk-vault)
