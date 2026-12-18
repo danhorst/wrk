@@ -74,7 +74,7 @@ Publish repository identity first. A repository record alone is valid because ot
 Git establishes membership through the common directory, registered root and linked worktree backlink. On reuse, require all three to agree with the actual checkout.
 Do not add tracked application files, copied .env values, a worktree inventory, or session/claim metadata there.
 Use private atomic metadata writes under one repository lock, with a bounded ten-second wait and no lock takeover.
-Use the packaged Ruby interpreter and standard library for the helpers, including file locking without an external flock command.
+Use advisory file locking from Go without an external flock command.
 A mutation child must retain exclusion if its parent dies; suppress hooks, implicit fetching, automatic maintenance, and runtime setup during provisioning.
 External Git/filesystem changes are not serialized by this lock: revalidate and preserve conflicts.
 
@@ -176,7 +176,7 @@ wrk skill install codex|claude|copilot
 wrk skill uninstall codex|claude|copilot
 ```
 
-Ship a Bash entrypoint, the Ruby workspace, Beads and skill helpers, a single skill source and the Beads guide.
+Ship the Go executable, a single skill source and the Beads guide.
 Do not link any harness during package installation.
 Check and install verify the companion executable with null stdin, no controlling terminal and one five-second deadline.
 Read its text `--version` first. Require a packaged release of at least 2.6.0 before invoking `--capabilities --json`.

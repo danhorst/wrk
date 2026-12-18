@@ -1,6 +1,6 @@
 # wrk
 
-`wrk` is a simple, fast workspace managment CLI tool built on top of `tmux` and `fzf`.
+`wrk` is a simple, fast workspace management CLI tool built on top of `tmux` and `fzf`.
 It lets you find project, or project work session, with fuzzy search and jump straight into a persistent session for it.
 
 Think of it as stripped-down version of [Conductor][1] that you can use in your terminal or over SSH.
@@ -10,8 +10,7 @@ Think of it as stripped-down version of [Conductor][1] that you can use in your 
 - [fzf][2]
 - [tmux][3]
 - [tree][4]
-- [jq][8]
-- Git and Ruby 3.2+ for workspace operations and safe cleanup
+- Git for workspace operations and safe cleanup
 - OPTIONAL: [mise][5]
 - OPTIONAL: [Agent of Empires][9]
 
@@ -33,14 +32,19 @@ OR
 brew install danhorst/tap/wrk
 ```
 
-For a manual install, keep the checkout together and symlink its executable onto your `$PATH`.
-The workspace commands, Beads integration, skill installer and cleaner load Ruby helpers from `libexec/` relative to the script.
-Skill installation requires a release package.
+To build from source, use Go 1.25 or newer. The executable embeds its help and workspace skill.
+Run these commands from the repository root.
 
 ```sh
+make build
+./wrk --version
 mkdir -p "$HOME/.local/bin"
-ln -s "$PWD/wrk" "$HOME/.local/bin/wrk"
+cp ./wrk "$HOME/.local/bin/wrk"
 ```
+
+Development builds include their Git revision and report uncommitted changes at build time.
+Use a release build for skill installation. A standalone release installs its embedded skill under
+`~/.local/share/wrk/skills/wrk-workspaces` when explicitly requested.
 
 ## Usage
 
@@ -241,7 +245,7 @@ The marker filename defaults to `.wrk-vault` and can be changed with `WRK_VAULT_
 ### Agent of Empires
 
 [Agent of Empires][9] (`aoe`) is a TUI and web dashboard for AI coding agents, also built on tmux.
-`wrk` uses plain tmux sessions unless `WRK_BACKEND` is `aoe` or `auto`; `auto` uses `aoe` when both `aoe` and `jq` are present and falls back to plain tmux otherwise.
+`wrk` uses plain tmux sessions unless `WRK_BACKEND` is `aoe` or `auto`; `auto` uses `aoe` when it is installed and falls back to plain tmux otherwise.
 Under `aoe`, `wrk` still discovers projects, picks branches, and provisions worktrees, then calls `aoe add` instead of `tmux new-session`.
 Sessions created this way show up in the `aoe` TUI, its web dashboard, and its status polling.
 
@@ -327,5 +331,4 @@ Vault sessions use a `wrk-vault-` prefix so they never collide with a git repo o
 [5]: https://mise.jdx.dev
 [6]: https://git-scm.com/docs/git-worktree
 [7]: https://brew.sh
-[8]: https://jqlang.org
 [9]: https://github.com/agent-of-empires/agent-of-empires

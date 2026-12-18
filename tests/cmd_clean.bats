@@ -1,6 +1,10 @@
 bats_require_minimum_version 1.5.0
 
-load 'test_helper'
+WRK_SCRIPT="${WRK_BIN:-$BATS_TEST_DIRNAME/../wrk}"
+
+cmd_clean() {
+  WRK_PROJECT_ROOT="$PROJECT_ROOT" WRK_WORKTREE_ROOT="$WORKTREE_ROOT" WRK_BACKEND=tmux "$WRK_SCRIPT" --clean
+}
 
 # cmd_clean's merged/unmerged classification once had a real bug (a worktree
 # branch is always shown with a `+` marker by plain `git branch`, which meant
@@ -9,9 +13,7 @@ load 'test_helper'
 # The stub records the picker rows and selects merged candidates on request.
 
 setup() {
-  load_wrk
-
-  TEST_TMP="$(canon_dir "$(mktemp -d)")"
+  TEST_TMP="$(cd "$(mktemp -d)" && pwd -P)"
   PROJECT_ROOT="$TEST_TMP/projects"
   WORKTREE_ROOT="$TEST_TMP/work trees"
   mkdir -p "$PROJECT_ROOT/org" "$WORKTREE_ROOT/org/repo"
@@ -59,12 +61,17 @@ STUB
   export FZF_WRK="$WRK_SCRIPT"
   export PATH="$TEST_TMP/bin:$PATH"
 
-  backend_prime() { :; }
-  backend_purge_worktree() {
-    [ ! -e "$1" ] || return 1
-    ! git -C "$SOURCE_REPO" show-ref --verify --quiet "refs/heads/$3" || return 1
-    printf '%s\n' "$1" >> "$TEST_TMP/purged"
-  }
+  export SOURCE_REPO WORKTREE_ROOT TEST_TMP
+  cat > "$TEST_TMP/bin/tmux" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[[ "$*" == 'kill-session -t =wrk-repo__merged_branch' ]] || exit 1
+target="$WORKTREE_ROOT/org/repo/merged-branch"
+[ ! -e "$target" ] || exit 1
+! git -C "$SOURCE_REPO" show-ref --verify --quiet refs/heads/merged-branch || exit 1
+printf '%s\n' "$target" >> "$TEST_TMP/purged"
+STUB
+  chmod +x "$TEST_TMP/bin/tmux"
 }
 
 teardown() {

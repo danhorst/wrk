@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `--clean` protects managed workspaces, rechecks selections and preserves sessions and branches when Git refuses removal. Automatic pruning and forced removal are disabled.
-- Manual installations need the accompanying Ruby helpers and Ruby 3.2+ for headless commands and cleanup.
+- wrk now ships as one Go executable with embedded help and skill content. Manual builds require Go 1.25+. Ruby and jq are no longer runtime dependencies.
 
 ## [2.5.1] - 2026-09-16
 

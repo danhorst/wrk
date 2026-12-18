@@ -21,7 +21,7 @@ No task data, credentials, or local private logs are published.
 ## A1. Delivered Package and Side-Effect Boundary
 
 Install the candidate wrk package in an isolated setup and run its compatibility probe, ensure, context, and register without a TTY.
-Run the Bats regression suite and workspace process tests, then the Ruby graph integration suite against the candidate.
+Run the Go and Bats regression suites and workspace process tests, then the Ruby graph integration suite against the candidate.
 Use a disposable home and a PATH without private dotfiles or a standalone beads shortcut.
 Run `wrk skill check`, install each supported harness twice and verify a single packaged source and stable links across keg replacement.
 Check failure with incompatible versions, bad capabilities, deadline expiry and unrelated links.

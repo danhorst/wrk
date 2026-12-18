@@ -1,4 +1,6 @@
-# Local candidate results, 2026-12-17
+# Bash and Ruby reference results, 2026-12-17
+
+For the Go port, see [migration results](../20261217-163356-wrk-go-migration/results.md).
 
 The implementation is ready for review. Full rollout is pending live harness verification.
 These results cover the [acceptance scenarios](acceptance.md) on macOS with Git 2.56.1, Homebrew Ruby 4.0.10, Homebrew Beads 1.4.0 and Dolt 2.8.4.

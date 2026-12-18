@@ -22,7 +22,7 @@ The [acceptance scenarios](acceptance.md) exercise the installed package in an i
 | Named graph selection, actor checks, routing isolation and Mermaid output     | wrk beads                     |
 | Portable workflow, compatibility check, skill links and safe removal          | wrk skill                     |
 | User guide, executable tests and real Beads integration suite                 | wrk                           |
-| Entry point, Ruby helpers and runtime dependency, guide and packaged skill    | wrk and danhorst/homebrew-tap |
+| Go executable, guide and packaged skill    | wrk and danhorst/homebrew-tap |
 | Package selection, chosen harnesses, local graph policy and optional shortcut | Workstation dotfiles          |
 | Assignment, actor creation, durable handoff and worker dispatch               | Coordinator and harness       |
 
@@ -89,7 +89,7 @@ There is no automatic checkout replay, cleanup, claim expiry, actor recovery, or
 
 ## Installation and Supported Path
 
-Use Homebrew for wrk with the Ruby standard library helpers and a pinned interpreter path in the installed script.
+Build the [Go executable](../20261217-163356-wrk-go-migration/spec.md) with Homebrew and use its stable opt path for the skill.
 The CLI preserves the v2.5.1 Git branch behavior, including slashes, separately from sanitized directory and session labels.
 Only users adopting graph tracking need Homebrew Beads and Dolt.
 The reference pair is Beads 1.4.0 and Dolt 2.8.4.
