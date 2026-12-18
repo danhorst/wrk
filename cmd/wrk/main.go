@@ -9,6 +9,7 @@ import (
 
 	"github.com/danhorst/wrk"
 	"github.com/danhorst/wrk/internal/beads"
+	"github.com/danhorst/wrk/internal/harness"
 	"github.com/danhorst/wrk/internal/interactive"
 	"github.com/danhorst/wrk/internal/skill"
 	"github.com/danhorst/wrk/internal/workspace"
@@ -53,6 +54,8 @@ func main() {
 func run(args []string, v string) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "harness":
+			return harness.Run(args[1:], skillRoot, assets.Skill)
 		case "workspace":
 			return workspace.Run(args)
 		case "beads":

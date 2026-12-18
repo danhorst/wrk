@@ -106,6 +106,8 @@ func respond(operation string, result outcome, err error) {
 		payload["runtime_setup"] = false
 		payload["workspace_verify"] = 1
 		payload["guarded_register"] = 1
+		// Advertise only adapters with verified live delivery and rollback.
+		payload["hook_adapters"] = map[string]int{}
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetEscapeHTML(false)

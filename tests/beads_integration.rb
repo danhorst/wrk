@@ -231,6 +231,23 @@ class BeadsIntegration
     winner
   end
 
+  def check_profile_lifecycle(task, actor)
+    candidate = path('wrk candidate')
+    system('go', 'build', '-ldflags', '-X main.version=2.7.0', '-o', candidate,
+           './cmd/wrk', chdir: File.expand_path('..', __dir__), exception: true)
+    before = show(task, actor: actor)
+    assert(before.values_at('assignee', 'status') == [actor, 'in_progress'], before)
+    %w[codex claude copilot].each do |host|
+      %w[install check uninstall uninstall].each do |action|
+        result = invoke_command(candidate, 'harness', action, host, cwd: @assigned)
+        assert(result.exit_code.zero?, result)
+      end
+      after = show(task, actor: actor)
+      assert(after == before, after)
+    end
+    puts 'PASS active claim survived harness installation and repeated removal in all three profiles'
+  end
+
   def check_evidence(prerequisite, winner)
     note = path('handoff-note')
     File.write(note, "Actor #{winner}, fixture checkout #{@assigned}; synthetic acceptance evidence.")
@@ -306,6 +323,7 @@ class BeadsIntegration
     assert(([core, mapper, final] & initial_ready).empty?, initial_ready)
 
     winner = check_claim(prerequisite)
+    check_profile_lifecycle(prerequisite, winner)
     comments = check_evidence(prerequisite, winner)
     after_close = ready
     assert(after_close.include?(core) && !after_close.include?(mapper) && !after_close.include?(final))

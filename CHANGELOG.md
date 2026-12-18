@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `wrk harness install|check|uninstall` manages the manual workspace skill and reports integration status for Codex, Claude Code and Copilot. No hooks are activated.
+
+### Changed
+- Targeted `wrk skill` and `wrk harness` commands honor `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`. Earlier skill links remain in the default profile. Unset the override to check or remove a default link.
+
 ## [2.6.0] - 2026-12-17
 
 ### Added

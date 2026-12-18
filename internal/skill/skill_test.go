@@ -15,6 +15,10 @@ func fixture(t *testing.T) (string, func() (string, error)) {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("HOME", root)
+	for _, key := range profileVariables {
+		t.Setenv(key, "")
+		must(t, os.Unsetenv(key))
+	}
 	path := filepath.Join(t.TempDir(), "wrk with spaces")
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> "$WRK_TEST_LOG"

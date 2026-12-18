@@ -27,9 +27,9 @@ var timeout = errors.New("The wrk compatibility probe exceeded five seconds.")
 
 func Run(args []string, skillRoot string, embedded []byte) int {
 	if !slices.Equal(args, []string{"check"}) &&
-		!(len(args) == 2 && (args[0] == "install" || args[0] == "uninstall") &&
+		!(len(args) == 2 && (args[0] == "install" || args[0] == "uninstall" || args[0] == "check") &&
 			slices.Contains([]string{"codex", "claude", "copilot"}, args[1])) {
-		fmt.Fprintln(os.Stderr, "Usage: wrk skill check | wrk skill {install|uninstall} {codex|claude|copilot}")
+		fmt.Fprintln(os.Stderr, "Usage: wrk skill check | wrk skill {check|install|uninstall} {codex|claude|copilot}")
 		return 2
 	}
 	if err := run(args, skillRoot, embedded, os.Executable); err != nil {
@@ -40,72 +40,25 @@ func Run(args []string, skillRoot string, embedded []byte) int {
 }
 
 func run(args []string, skillRoot string, embedded []byte, executable func() (string, error)) error {
-	action := args[0]
-	if action != "uninstall" {
-		path, err := executable()
-		if err != nil {
-			return err
-		}
-		if err := verifyPackage(path, probeBudget); err != nil {
-			return err
-		}
+	if len(args) == 1 {
+		return probePackage(executable)
 	}
-	if action == "check" {
-		return nil
+	profile, status, err := manage(args[0], args[1], skillRoot, embedded, executable, false)
+	if args[0] == "check" && err == nil {
+		fmt.Printf("Workspace skill: %s (%s)\n", status, profile)
 	}
-	home, err := os.UserHomeDir()
+	if args[0] == "check" && status != "installed" && err == nil {
+		return fmt.Errorf("workspace skill %s in %q", status, profile)
+	}
+	return err
+}
+
+func probePackage(executable func() (string, error), required ...string) error {
+	path, err := executable()
 	if err != nil {
 		return err
 	}
-	standalone := skillRoot == ""
-	if standalone {
-		skillRoot = filepath.Join(home, ".local", "share", "wrk", "skills")
-	}
-	target := filepath.Join(skillRoot, name)
-	link := filepath.Join(home, "."+args[1], "skills", name)
-	if action == "uninstall" {
-		if !ownedLink(link, target) {
-			return nil
-		}
-		if err := os.Remove(link); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		fmt.Printf("Removed wrk workspace skill link: %s\n", link)
-		return nil
-	}
-
-	if standalone {
-		if _, err := os.Lstat(link); err == nil && !ownedLink(link, target) {
-			fmt.Fprintln(os.Stderr, "Preserving unrelated skill entry:", link)
-			return nil
-		}
-		if err := materialize(target, embedded); err != nil {
-			return err
-		}
-	}
-	if info, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("The packaged skill is missing at %s.", target)
-	}
-	if ownedLink(link, target) {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		return err
-	}
-	if err := os.Symlink(target, link); err != nil {
-		if !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		if !ownedLink(link, target) {
-			fmt.Fprintln(os.Stderr, "Preserving unrelated skill entry:", link)
-		}
-		return nil
-	}
-	fmt.Printf("Linked wrk workspace skill: %s -> %s\n", link, target)
-	return nil
+	return verifyPackage(path, probeBudget, required...)
 }
 
 func ownedLink(link, target string) bool {

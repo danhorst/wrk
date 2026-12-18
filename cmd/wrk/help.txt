@@ -11,9 +11,16 @@ Usage:
 
 Optional agent workflows (Beads is only needed for graph commands):
   wrk skill check
-  wrk skill install|uninstall codex|claude|copilot
+  wrk skill install|check|uninstall codex|claude|copilot
+  wrk harness install|check|uninstall codex|claude|copilot
   wrk beads GRAPH --actor ACTOR COMMAND [ARGS...]
   wrk beads --help       Graph selection and optional Beads dependencies
+
+Targeted skill and harness commands use CODEX_HOME, CLAUDE_CONFIG_DIR or
+COPILOT_HOME when set. Use an absolute profile path. Unset the override
+to manage a default link created by 2.6. Existing links do not move.
+Harness installation provides the manual skill. No host hooks or trust
+changes are enabled. Untargeted skill check only probes the executable.
 
 Headless commands:
   wrk --ensure --repo PATH --branch BRANCH --path DEST [--base REF] --json
@@ -29,7 +36,7 @@ Verification reads the current checkout. Supply the assigned physical root,
 exact branch and both saved IDs. A mismatch exits 4. Guarded registration
 checks the physical root, Git common directory, branch and any supplied
 repository ID before adopting a checkout. Use the picker without a query
-to select a project named workspace, beads or skill.
+to select a project named workspace, harness, beads or skill.
 
 Hotkeys (in the project picker):
   ctrl-o                 Open a branch picker for the highlighted project;

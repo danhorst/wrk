@@ -8,6 +8,7 @@ test: build
 	go vet ./...
 	bats tests
 	ruby tests/workspaces_test.rb
+	ruby tests/harness_test.rb
 
 integration: test
 	ruby tests/beads_integration.rb

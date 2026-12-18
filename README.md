@@ -104,7 +104,7 @@ A match returns `workspace.verify` with result `matched` and the current context
 A tuple mismatch lists the differing fields in `error.mismatches` using `path`, `branch`, `repository_id` and `workspace_id`.
 Exit codes are 1 for Git or I/O failures, 2 for usage, 3 for invalid expectations and 4 for conflicts.
 Stop on failure. Replacing the saved values with the current checkout's IDs would defeat the check.
-Use the picker without a query for a project named `workspace`, `skill` or `beads`.
+Use the picker without a query for a project named `workspace`, `harness`, `skill` or `beads`.
 
 For a newly assigned native checkout without a workspace ID, confirm the physical root, common Git directory and branch against the assignment.
 Retain those values before registration. Include `--expect-repository-id "$rid"` whenever the repository already has an ID.
@@ -134,6 +134,44 @@ wrk skill uninstall codex
 Homebrew provides a shared source under `$(brew --prefix wrk)/libexec/skills/wrk-workspaces`.
 Standalone releases extract the embedded skill under `~/.local/share/wrk/skills/wrk-workspaces` on request.
 Uninstall removes only the matching link. Uninstall the skill before removing wrk.
+
+### Set up a harness profile
+
+A packaged 2.7 build supports `codex`, `claude` and `copilot`. Select one profile per command.
+
+```sh
+wrk harness install codex
+wrk harness check codex
+wrk harness uninstall codex
+```
+
+**All targets currently use the manual workflow.** Installation links the workspace skill.
+It leaves host settings, trust, hooks, worktree roots and retention alone.
+The read-only check reports the selected profile, skill, protocol and unverified host behavior.
+It exits nonzero for a missing, changed or incompatible skill or a failed compatibility probe.
+A successful check cannot establish that a host loaded the skill or delivered a reminder.
+The empty `hook_adapters` map in `wrk --capabilities --json` means no adapter has passed the live release checks.
+
+Keep the assignment in the harness or a named private note outside the checkout. After resume or compaction, recover those exact instructions and verify from the actual editor before continuing.
+After a clear or fork, get a fresh coordinator decision. Follow the [recovery and handoff checklist](skills/wrk-workspaces/SKILL.md#recover-an-assignment).
+
+#### Upgrading profiles from 2.6
+
+| Target | Default profile | Absolute override |
+| --- | --- | --- |
+| `codex` | `~/.codex` | `CODEX_HOME` |
+| `claude` | `~/.claude` | `CLAUDE_CONFIG_DIR` |
+| `copilot` | `~/.copilot` | `COPILOT_HOME` |
+
+In 2.6, standalone skill commands always targeted the default profile. In 2.7, targeted `skill` and `harness` commands use the override when set.
+Check the selected profile with `wrk skill check codex` or `wrk harness check codex`. Bare `wrk skill check` still probes only the executable.
+Existing links stay in place. For example, use `env -u CODEX_HOME wrk skill uninstall codex` to remove a default Codex link while a custom profile is selected.
+Use an absolute, dedicated profile directory with safe ownership and permissions. Invalid overrides fail without falling back to the default.
+
+Harness installation records a link it creates in the profile's private `.wrk-workspaces/skill-link.json` receipt.
+Harness removal preserves independent skill installations and refuses replaced links.
+If wrk is unavailable, compare the receipt with the target and identity of `skills/wrk-workspaces` in that profile before manually removing the unchanged symlink and its receipt.
+Leave the shared source and any unrelated entries intact.
 
 ## Optional integrations
 
