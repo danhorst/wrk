@@ -25,7 +25,9 @@ Hotkeys (in the project picker):
   ctrl-o                 Open a branch picker for the highlighted project;
                          creates a worktree-backed session for the chosen branch
   ctrl-t                 Open a named session for the highlighted project
-                         in the same directory (no worktree)
+                         in the same directory (no worktree creation)
+                         On a [worktree] row, Ctrl-T or Enter opens a fresh
+                         tmux shell without project setup or session reuse.
   ctrl-x                 Switch to a picker of all live sessions
   ctrl-d                 Terminate the highlighted project's session, after a
                          prompt; drops into a picker when it has more than one
@@ -49,6 +51,9 @@ A project row shows the most urgent indicator among its own sessions and
 those of its worktrees, so a branch waiting on input outranks an attached
 session elsewhere in the project. ✖ ● ◐ need aoe: they come from the status
 file its hooks write, so they appear whether or not aoe itself is running.
+
+The picker and --list include linked Git checkouts of known projects,
+even outside WRK_WORKTREE_ROOT and without wrk registration.
 
 Labeled sessions are backed by a git worktree in WRK_WORKTREE_ROOT.
 If a branch matching <label> exists locally or on origin, it is checked

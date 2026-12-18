@@ -2,22 +2,15 @@ package interactive
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 )
 
-type projectEntry struct{ kind, path, rel, display string }
-
 func (a *app) discoverProjects() []projectEntry {
-	var projects []projectEntry
-	for _, p := range globChildren(a.projects, 2) {
-		if !isDir(filepath.Join(p, ".git")) {
-			continue
-		}
-		rel, _ := filepath.Rel(a.projects, p)
-		projects = append(projects, projectEntry{"git", p, rel, rel})
-	}
+	projects := a.projectsAndTrees()
 	marker := env("WRK_VAULT_MARKER", ".wrk-vault")
 	for _, root := range filepath.SplitList(os.Getenv("WRK_VAULT_ROOTS")) {
 		if !isDir(root) {
@@ -32,11 +25,16 @@ func (a *app) discoverProjects() []projectEntry {
 				continue
 			}
 			path := canonDir(vault)
-			projects = append(projects, projectEntry{"vault", path, "", "📓 " + filepath.Base(path)})
+			projects = append(projects, projectEntry{kind: "vault", path: path})
 		}
 	}
 	return projects
 }
+
+// fzf receives only an ID and escaped text. Export the same ID lookup
+// for its preview subprocess. The suffix protects trailing newlines from
+// shell command substitution, and the path is never evaluated as code.
+const projectPreview = `sh -c 'path=$(printenv "WRK_PREVIEW_$1") || exit 1; exec tree -C -L 1 "${path%/}"' sh {1}`
 
 func (a *app) projectPicker(query, requestedBranch string) error {
 	for {
@@ -45,12 +43,18 @@ func (a *app) projectPicker(query, requestedBranch string) error {
 			return nil
 		}
 		a.prime()
-		var rows []string
-		for _, p := range projects {
-			glyph := a.indicator(a.projectKey(p.kind, p.path))
-			rows = append(rows, p.kind+"\t"+p.path+"\t"+p.rel+"\t"+glyph+" "+p.display)
+		var rows, preview []string
+		byID := make(map[string]projectEntry)
+		first := rand.Uint64() >> 1
+		for i, p := range projects {
+			id := strconv.FormatUint(first+uint64(i), 10)
+			byID[id] = p
+			rows = append(rows, id+"\t"+a.glyph(p)+" "+p.description())
+			if !p.tree.Unavailable && !p.tree.Failed {
+				preview = append(preview, "WRK_PREVIEW_"+id+"="+p.path+"/")
+			}
 		}
-		result, err := fzf(rows, "4", "tree -C -L 1 {2}", nil,
+		result, err := fzf(rows, "2", projectPreview, preview,
 			"--prompt=What do you want to work on? ", "--query", query, "--expect=ctrl-o,ctrl-t,ctrl-x,ctrl-d",
 			"--header=<C-o>: + worktree  <C-t>: + session  <C-x>: filter active  <C-d>: terminate  📓 vault\n"+legend)
 		if err != nil || result == "" {
@@ -58,6 +62,7 @@ func (a *app) projectPicker(query, requestedBranch string) error {
 		}
 		key, fields := selection(result)
 		if key == "ctrl-x" {
+			a.syncAgent()
 			empty, attachErr := a.sessionPicker(false, "", "")
 			if empty {
 				_ = foreground(exec.Command("tmux", "display-message", "No active sessions"))
@@ -65,10 +70,31 @@ func (a *app) projectPicker(query, requestedBranch string) error {
 			}
 			return attachErr
 		}
-		if len(fields) < 3 || fields[1] == "" {
-			return nil
+		p, ok := byID[fields[0]]
+		if !ok {
+			err := fmt.Errorf("wrk: unknown picker selection")
+			fmt.Fprintln(os.Stderr, err)
+			return err
 		}
-		kind, path, rel := fields[0], fields[1], fields[2]
+		if p.kind != "vault" && !p.tree.Valid() {
+			fmt.Fprintln(os.Stderr, "wrk: checkout unavailable or changed, refreshing")
+			continue
+		}
+		if p.kind == "worktree" {
+			if key != "ctrl-t" && key != "" {
+				continue
+			}
+			err := a.inspect(p.path, p.tree.Valid)
+			if err == errStale {
+				continue
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "wrk:", err)
+			}
+			return err
+		}
+		a.syncAgent()
+		kind, path, rel := p.kind, p.path, p.rel
 		project := a.projectKey(kind, path)
 		if key == "ctrl-d" {
 			sessions := a.sessions(project)

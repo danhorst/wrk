@@ -176,34 +176,6 @@ func (a *app) pickBranch(path, project string) string {
 	return branch
 }
 
-func (a *app) list() {
-	a.prime()
-	fmt.Printf("%-42s %-30s %-8s %s\n", "WORKTREE", "BRANCH", "PORT", "STATUS")
-	found := false
-	for _, wt := range globChildren(a.worktrees, 3) {
-		if !pathExists(filepath.Join(wt, ".git")) {
-			continue
-		}
-		found = true
-		rel, _ := filepath.Rel(a.worktrees, wt)
-		data, err := exec.Command("git", "-C", wt, "branch", "--show-current").Output()
-		branch := strings.TrimRight(string(data), "\n")
-		if err != nil {
-			branch = "(detached)"
-		}
-		values := portValues(filepath.Join(wt, ".env"))
-		if len(values) == 0 {
-			values = []string{"—"}
-		}
-		fmt.Printf("%-42s %-30s %-8s %s\n", rel, branch, strings.Join(values, "\n"), a.worktreeInd(filepath.Dir(rel), filepath.Base(rel)))
-	}
-	if found {
-		fmt.Printf("\n%s\n", legend)
-	} else {
-		fmt.Println("No worktrees found.")
-	}
-}
-
 var assignment = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
 
 func realDir(path string) bool {

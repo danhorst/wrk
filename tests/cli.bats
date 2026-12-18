@@ -5,7 +5,8 @@ setup() {
   export WRK_PROJECT_ROOT="$HOME/projects" WRK_WORKTREE_ROOT="$HOME/work trees"
   export WRK_BACKEND=tmux WRK_VAULT_ROOTS="$HOME/notes"
   unset TMUX SSH_AUTH_SOCK
-  mkdir -p "$HOME/bin" "$WRK_PROJECT_ROOT/org/my repo/.git" "$WRK_VAULT_ROOTS"
+  mkdir -p "$HOME/bin" "$WRK_VAULT_ROOTS"
+  git init -q -b main "$WRK_PROJECT_ROOT/org/my repo"
   touch "$WRK_VAULT_ROOTS/.wrk-vault"
   cat > "$HOME/bin/fzf" <<'SH'
 #!/bin/sh

@@ -213,7 +213,6 @@ func Run(args []string) int {
 			fmt.Fprintln(os.Stderr, "wrk: no active sessions")
 		}
 	default:
-		a.syncAgent()
 		err = a.projectPicker(arg(0), arg(1))
 	}
 	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() > 0 {

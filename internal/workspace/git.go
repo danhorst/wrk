@@ -141,6 +141,10 @@ func (c *checkout) kind() string {
 	return "linked"
 }
 func discover(dir string) *checkout {
+	return discoverCheckout(dir, true)
+}
+
+func discoverCheckout(dir string, requireFull bool) *checkout {
 	stream, err := os.Open(dir)
 	if err != nil {
 		fail("failed", "Could not read the directory. Check permissions.", dir)
@@ -163,6 +167,16 @@ func discover(dir string) *checkout {
 		}
 		fail("failed", "Git discovery failed. Inspect the .git marker and repository access.", dir)
 	}
+	if requireFull {
+		validateFullRepository(dir)
+	}
+	root := physical(gitValue(dir, "rev-parse", "--show-toplevel"))
+	admin := physical(trimLine(found.stdout))
+	common := physical(gitValue(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+	return inspectCheckout(dir, ancestry, root, admin, common)
+}
+
+func validateFullRepository(dir string) {
 	if gitValue(dir, "rev-parse", "--is-inside-work-tree", "--is-bare-repository", "--is-shallow-repository") != "true\nfalse\nfalse" {
 		fail("invalid_input", "A full, nonbare Git worktree is required.", dir)
 	}
@@ -179,9 +193,9 @@ func discover(dir string) *checkout {
 			fail("invalid_input", "Partial Git repositories are unsupported.", dir)
 		}
 	}
-	root := physical(gitValue(dir, "rev-parse", "--show-toplevel"))
-	admin := physical(trimLine(found.stdout))
-	common := physical(gitValue(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+}
+
+func inspectCheckout(dir string, ancestry []string, root, admin, common string) *checkout {
 	rootFound := false
 	for _, p := range ancestry {
 		if p == root {
@@ -196,6 +210,29 @@ func discover(dir string) *checkout {
 	if !rootFound {
 		fail("conflict", "Git returned a worktree root outside the requested directory's ancestry.", dir)
 	}
+	validateCheckoutPointers(root, admin, common)
+	sym := git(root, "symbolic-ref", "--quiet", "HEAD")
+	if sym.status < 0 || sym.status > 1 {
+		fail("failed", "Could not read the worktree HEAD.", root)
+	}
+	head := git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if head.status < 0 || head.status > 1 {
+		fail("failed", "Could not resolve the worktree HEAD.", root)
+	}
+	ref := trimLine(sym.stdout)
+	branch := ""
+	if strings.HasPrefix(ref, "refs/heads/") {
+		branch = strings.TrimPrefix(ref, "refs/heads/")
+	}
+	if head.status != 0 {
+		local := git(root, "show-ref", "--verify", "--quiet", ref)
+		if branch == "" || local.status != 1 || local.stderr != "" {
+			fail("conflict", "Git HEAD does not resolve to an available commit.", root)
+		}
+	}
+	return &checkout{root, common, admin, branch, strings.TrimSpace(head.stdout), [3]inode{statIdentity(root), statIdentity(admin), statIdentity(common)}}
+}
+func validateCheckoutPointers(root, admin, common string) {
 	markerPath := filepath.Join(root, ".git")
 	marker := entry(markerPath)
 	if marker == nil || (!marker.Mode().IsRegular() && !marker.IsDir()) {
@@ -223,27 +260,8 @@ func discover(dir string) *checkout {
 			fail("conflict", "The linked worktree backlink points elsewhere.", edge)
 		}
 	}
-	sym := git(root, "symbolic-ref", "--quiet", "HEAD")
-	if sym.status < 0 || sym.status > 1 {
-		fail("failed", "Could not read the worktree HEAD.", root)
-	}
-	head := git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-	if head.status < 0 || head.status > 1 {
-		fail("failed", "Could not resolve the worktree HEAD.", root)
-	}
-	ref := trimLine(sym.stdout)
-	branch := ""
-	if strings.HasPrefix(ref, "refs/heads/") {
-		branch = strings.TrimPrefix(ref, "refs/heads/")
-	}
-	if head.status != 0 {
-		local := git(root, "show-ref", "--verify", "--quiet", ref)
-		if branch == "" || local.status != 1 || local.stderr != "" {
-			fail("conflict", "Git HEAD does not resolve to an available commit.", root)
-		}
-	}
-	return &checkout{root, common, admin, branch, strings.TrimSpace(head.stdout), [3]inode{statIdentity(root), statIdentity(admin), statIdentity(common)}}
 }
+
 func requireCheckout(path string) *checkout {
 	c := discover(physical(path))
 	if c == nil {
@@ -273,8 +291,8 @@ func alias(s string) string {
 }
 
 type registration struct {
-	path, branch, head string
-	locked, prunable   bool
+	path, branch, head     string
+	locked, prunable, bare bool
 }
 
 func registrationPath(path string, depth int) string {
@@ -301,9 +319,20 @@ func registrationPath(path string, depth int) string {
 	return filepath.Join(registrationPath(dir, depth+1), filepath.Base(path))
 }
 func registrations(c *checkout) []registration {
-	listing := git(c.root, "worktree", "list", "--porcelain", "-z")
+	records := listRegistrations(c.root)
+	for i := range records {
+		if records[i].bare {
+			fail("conflict", "The Git worktree registrations are inconsistent.", c.root)
+		}
+		records[i].path = registrationPath(records[i].path, 0)
+	}
+	return records
+}
+
+func listRegistrations(root string) []registration {
+	listing := git(root, "worktree", "list", "--porcelain", "-z")
 	if listing.status != 0 {
-		fail("failed", "Could not read Git worktree registrations.", c.root)
+		fail("failed", "Could not read Git worktree registrations.", root)
 	}
 	var records []registration
 	for _, block := range strings.Split(listing.stdout, "\x00\x00") {
@@ -317,12 +346,12 @@ func registrations(c *checkout) []registration {
 		}
 		path, ok := fields["worktree"]
 		_, bare := fields["bare"]
-		if !ok || bare {
-			fail("conflict", "The Git worktree registrations are inconsistent.", c.root)
+		if !ok {
+			fail("conflict", "The Git worktree registrations are inconsistent.", root)
 		}
 		branch, attached := fields["branch"]
 		if attached && !strings.HasPrefix(branch, "refs/heads/") {
-			fail("conflict", "A Git worktree has an invalid branch reference.", c.root)
+			fail("conflict", "A Git worktree has an invalid branch reference.", root)
 		}
 		if !filepath.IsAbs(path) {
 			fail("conflict", "A Git worktree registration has a relative path.", path)
@@ -333,7 +362,7 @@ func registrations(c *checkout) []registration {
 		}
 		_, locked := fields["locked"]
 		_, prunable := fields["prunable"]
-		records = append(records, registration{registrationPath(path, 0), strings.TrimPrefix(branch, "refs/heads/"), head, locked, prunable})
+		records = append(records, registration{path, strings.TrimPrefix(branch, "refs/heads/"), head, locked, prunable, bare})
 	}
 	return records
 }

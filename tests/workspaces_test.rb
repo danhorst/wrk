@@ -107,6 +107,154 @@ class WorkspacesTest < Minitest::Test
     FileUtils.remove_entry(@root) if @root&.exist?
   end
 
+  def test_b0_linked_project_and_repository_failure
+    org = Pathname(@env.fetch("WRK_PROJECT_ROOT")) / "org"
+    org.mkpath
+    linked = org / "linked"
+    git(@repo, "worktree", "add", "-b", "feature", linked)
+    (org / "broken" / ".git").mkpath
+    (org / "alias").make_symlink(linked)
+    # Count porcelain queries even when multiple known paths share a common dir.
+    (@bin / "git").unlink
+    (@bin / "git").write(<<~'SH')
+      #!/bin/sh
+      case "$*" in
+        *"worktree list --porcelain -z") echo query >> "$HOME/queries" ;;
+      esac
+      exec "$REAL_GIT" "$@"
+    SH
+    (@bin / "git").chmod(0o755)
+    listing = wrk("--list", env: {"REAL_GIT" => @git, "WRK_BACKEND" => "tmux"})
+    assert_equal 0, listing.status
+    assert_equal ["query"], (@home / "queries").read.lines(chomp: true)
+    assert_includes listing.stdout, "(discovery failed)"
+    [linked, @repo].each do |path|
+      assert_equal 1, listing.stdout.lines.count { |line| line.chomp.end_with?(path.to_s) }
+    end
+    refute @repo_record.exist?
+  end
+
+  def test_b0_discover_preview_and_inspect
+    @env["WRK_BACKEND"] = "tmux"
+    org = Pathname(@env.fetch("WRK_PROJECT_ROOT")) / "org"
+    org.mkpath
+    (org / "repo").make_symlink(@repo)
+    (org / "alias").make_symlink(@repo)
+    ensure_workspace
+    outside = @root / "space 'tab\tand\nnewline" / "repo"
+    detached = @root / "elsewhere" / "repo"
+    git(@repo, "worktree", "add", "-b", "native", outside)
+    git(@repo, "worktree", "add", "--detach", detached)
+    (outside / "tracked").write("dirty\n")
+    (@repo / ".env").write("SECRET=source\n")
+    records = git(@repo, "worktree", "list", "--porcelain", "-z").split("\0").grep(/^worktree /)
+    paths = records.map { |field| field.delete_prefix("worktree ").dump[1...-1] }
+    assert_equal 4, paths.length
+    listing = wrk("--list")
+    assert_equal 0, listing.status
+    paths.each { |path| assert_equal 1, listing.stdout.lines.count { |line| line.include?(path) }, listing.stdout }
+    assert_includes listing.stdout, "(detached)"
+
+    scripts = {
+      "tree" => 'printf %s "$4" > "$HOME/preview"',
+      "mise" => 'touch "$HOME/trusted"',
+      "tmux" => <<~'SH',
+        case "$1" in
+          has-session) test "$3" = "=worker" ;;
+          new-session) printf %s "$PWD" > "$HOME/opened"; echo "$4" > "$HOME/name"; echo '$42' ;;
+          attach-session) echo "$*" > "$HOME/attached" ;;
+        esac
+      SH
+      "fzf" => <<~'RUBY'
+        rows = STDIN.binmode.readlines
+        file = File.join(Dir.home, "rows")
+        File.write(file, rows.join)
+        row = rows.find { |line| line.include?("  native  ") } or exit 1
+        id = row.split("\t").first
+        case ENV["ACTION"]
+        when "move"
+          stale = File.join(Dir.home, "old")
+          if File.exist?(stale)
+            id = File.read(stale)
+          else
+            File.write(stale, id)
+            system("git", "-C", ENV.fetch("SOURCE"), "worktree", "move", ENV.fetch("OLD"), ENV.fetch("NEW")) or exit 1
+          end
+        when "unknown"
+          id = "0"
+        else
+          system(ARGV.fetch(ARGV.index("--preview") + 1).sub("{1}", id)) or exit 1
+        end
+        puts "ctrl-t", "#{id}\tmisleading display"
+      RUBY
+    }
+    scripts.each do |name, script|
+      tool = @bin / name
+      tool.write("#!#{name == 'fzf' ? RbConfig.ruby : '/bin/sh'}\n#{script}\n")
+      tool.chmod(0o755)
+    end
+    pick = lambda do |env|
+      Timeout.timeout(15) do
+        Open3.capture3(@env.merge(env), WRK, unsetenv_others: true, stdin_data: env.fetch("NAMES", "fresh\n"))
+      end
+    end
+    _, stderr, status = pick.call({})
+    assert status.success?, stderr
+    rows = (@home / "rows").read.lines
+    assert_equal 4, rows.size
+    paths.each { |path| assert_equal 1, rows.count { |row| row.include?(path) } }
+    assert rows.all? { |row| row.match?(/\A\d+\t[^\t]+\n\z/) }
+    assert_equal outside.to_s, (@home / "preview").read
+    assert_equal outside.to_s, (@home / "opened").read
+    assert_equal "attach-session -t $42\n", (@home / "attached").read
+    assert_equal "dirty\n", (outside / "tracked").read
+    refute (@home / "trusted").exist?
+    refute (outside / ".env").exist?
+    refute worktree_record(outside).exist?
+    refute worktree_record(detached).exist?
+
+    # Reuse the selected path and exercise both live and trashed title collisions.
+    aoe = @bin / "aoe"
+    aoe.write(<<~'SH')
+      #!/bin/sh
+      case "$*" in
+        "session list-trash") echo "  trashed  repo-trash" ;;
+        "list --json") cat "$HOME/sessions" ;;
+        *) echo "$*" >> "$HOME/unexpected"; exit 1 ;;
+      esac
+    SH
+    aoe.chmod(0o755)
+    (@home / "sessions").write(JSON.generate([
+      {id: "active", title: "repo-live", path: outside.to_s},
+      {id: "trashed", title: "repo-trash", path: outside.to_s}
+    ]))
+    (@home / "opened").unlink
+    _, stderr, status = pick.call("WRK_BACKEND" => "aoe", "NAMES" => "worker\nlive\ntrash\nreview\n")
+    assert status.success?, stderr
+    assert_equal 3, stderr.scan("already in use").size
+    assert_equal "review", (@home / "name").read.chomp
+    assert_equal outside.to_s, (@home / "opened").read
+    refute (@home / "unexpected").exist?
+    refute (@home / "trusted").exist?
+    refute worktree_record(outside).exist?
+
+    (@home / "opened").unlink
+    moved = @root / "moved"
+    _, stderr, status = pick.call("ACTION" => "move", "SOURCE" => @repo.to_s, "OLD" => outside.to_s, "NEW" => moved.to_s)
+    refute status.success?
+    assert_includes stderr, "refreshing"
+    assert_includes stderr, "unknown picker selection"
+    assert_includes (@home / "rows").read, moved.to_s
+    refute (@home / "opened").exist?
+    refute pick.call("ACTION" => "unknown").last.success?
+    refute (@home / "opened").exist?
+    detached.rename(@root / "gone")
+    listing = wrk("--list").stdout
+    assert_includes listing, "#{detached} [unavailable]"
+    assert_includes listing, moved.to_s
+    assert_includes listing, @destination.to_s
+  end
+
   def test_a1_headless_protocol_and_side_effect_boundary
     sentinel = @root / "unexpected-command"
     %w[fzf tmux aoe claude codex mise ssh ssh-add ssh-agent].each do |name|

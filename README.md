@@ -52,6 +52,15 @@ If [mise](https://mise.jdx.dev) is installed, wrk runs `mise trust` for interact
 - `wrk --list` shows worktrees, branches, ports and session states.
 - `wrk --clean` preselects merged branches for review. Unmerged branches require explicit selection in a separate prompt.
 
+The picker and `wrk --list` include each known project's Git worktrees, even outside `WRK_WORKTREE_ROOT` and without wrk registration.
+Rows show the repository, branch or detached state, and full path. A missing checkout stays visible as unavailable.
+Git can show where a checkout lives, but it cannot tell you whether an agent is working there.
+
+On a **[worktree]** row, press **Ctrl-T** or Enter and choose a fresh name to inspect that checkout in a separate tmux shell.
+This also uses plain tmux when your project backend is aoe. A name collision prompts again.
+Inspection leaves existing sessions alone and skips branch creation, registration, environment copying and trust setup.
+The shell shares the checkout's files with anyone working there. Choose the project row for branch creation or session management.
+
 The cleaner skips managed workspaces, locked worktrees and UUID assignment directories.
 It rechecks each selection and asks Git to remove the checkout without force.
 After removal, it tries `git branch -d` and ends the matching session.
