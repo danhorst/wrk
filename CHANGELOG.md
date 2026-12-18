@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-17
+
 ### Added
 - Headless `--ensure`, `--context`, `--register` and `--capabilities` commands with JSON output and local worktree IDs.
 - Optional `wrk beads` integration for named graphs, explicit actors and Mermaid export. It finds `bd` and `dolt` on PATH or through Homebrew.
@@ -220,7 +222,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release: fuzzy project picker backed by fzf, one tmux session per git repo
 
-[Unreleased]: https://github.com/danhorst/wrk/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/danhorst/wrk/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/danhorst/wrk/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/danhorst/wrk/compare/2.5.0...2.5.1
 [2.5.0]: https://github.com/danhorst/wrk/compare/2.4.0...2.5.0
 [2.4.0]: https://github.com/danhorst/wrk/compare/2.3.0...2.4.0
