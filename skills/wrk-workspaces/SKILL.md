@@ -76,6 +76,7 @@ then verify from the editor before claiming or editing. Discovery and inspection
 ## Worker checks
 
 Before claiming or editing, on each repository switch and after a resume, select the intended repository from the retained handoff.
+Compare the literal actor and scope supplied at launch or explicit continuation with that handoff. Stop before graph access or edits if either is missing or differs. Never adopt a predecessor's actor from a note.
 Check each intended edit target against the agreed scope and root. Check the actual editor directory and, in Codex Desktop, its attachment. Use the saved physical root, branch and both IDs.
 Never derive expectations from the checkout under test. Run from the actual editor's working directory.
 
@@ -83,8 +84,9 @@ Never derive expectations from the checkout under test. Run from the actual edit
 wrk workspace verify --path "$root" --branch "$branch" --repository-id "$rid" --workspace-id "$wid" --json
 ```
 
-Require success with operation `workspace.verify`, result `matched` and the assigned managed checkout.
-Stop on any failure or timeout. Recheck after external changes.
+Inspect the verification tool's own exit status and JSON. Require exit 0, `ok: true`, operation `workspace.verify`, result `matched` and the assigned managed checkout.
+A host can report a requested directory that no longer exists or exit successfully after denying a tool call.
+Stop on a denied call, missing result, failure or timeout. Recheck after external changes.
 For the explicit manual 2.6 workflow only, run `wrk --context --json` and compare the managed path, attached branch and both IDs yourself.
 Report the match and actor to the coordinator. A subprocess changing directory does not move the editor.
 
@@ -107,14 +109,21 @@ Report what remains open to the coordinator. Ending a turn does not close a task
 
 Skip this section unless the workstream explicitly adopted Beads. Installed tools, inherited routing or repository contents do not select a graph.
 Supply the coordinator's absolute BEADS_WORKSPACES root in every command environment.
-Use the graph and literal actor from the note. Require the preflight result to match the recorded store before accessing the graph.
+Compare the graph name, root, canonical store and full task IDs with the coordinator's current instructions. Stop on any mismatch. Use the confirmed actor and require the preflight result to match the recorded store before accessing the graph.
 
 ```sh
 wrk beads "$graph" --actor "$actor" --resolve-store
 ```
 
 Only after the store matches, read each active full task ID with `wrk beads "$graph" --actor "$actor" show "$task" --json`.
-Confirm the exact ID, assigned actor, `in_progress` status and absence of new blockers. Stop on uncertainty.
+Confirm the exact ID, assigned actor and `in_progress` status. For each owned task also check for inherited blockers.
+
+```sh
+printf '%s\n' "$task" | wrk beads "$graph" --actor "$actor" blocked --flags --json
+```
+
+Require success and exactly one row with the same full ID and `is_blocked: false`. Stop on a blocker, unsupported check or uncertainty. Keep the claim intact.
+An in-progress issue can inherit a blocker without changing its owner or status. The ready list excludes in-progress work.
 For new work, list ready tasks with `wrk beads "$graph" --actor "$actor" ready --json`.
 
 Choose a ready task by full ID, then claim and read it back.
@@ -124,7 +133,7 @@ wrk beads "$graph" --actor "$actor" update "$task" --claim --json
 wrk beads "$graph" --actor "$actor" show "$task" --json
 ```
 
-Require the exact ID, your assignee and `in_progress`. Stop on a competing owner or a new blocker.
+Check the exact ID, your assignee, `in_progress` and the blocker flag as above before proceeding.
 After a lost response read the same task before retrying. Retry a claim only if still open, unassigned and ready.
 Never transfer or release a claim automatically.
 
@@ -140,7 +149,7 @@ wrk beads "$graph" --actor "$actor" comments "$task" --json
 Confirm the expected author and text on that task after each append.
 If uncertain, retain the note and read comments before retrying. Keep the claim open while evidence is pending.
 
-Reread the task and verify owner and status again. Pass its fresh decimal `revision` unchanged, preserving integer precision.
+Reread the task and verify owner, status and blocker flag again. Pass its fresh decimal `revision` unchanged, preserving integer precision.
 
 ```sh
 wrk beads "$graph" --actor "$actor" show "$task" --json

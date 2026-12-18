@@ -44,6 +44,14 @@ wrk beads "$graph" --actor "$actor" show "$task" --json
 ```
 
 Check the exact task ID, assignee and `in_progress` status before editing.
+After a claim, on resume and before closing, check for blockers on the full ID.
+
+```sh
+printf '%s\n' "$task" | wrk beads "$graph" --actor "$actor" blocked --flags --json
+```
+
+Require successful output with exactly one matching ID and `is_blocked: false`.
+Stop and keep the claim intact if blocked or if you cannot verify the result.
 If a response is lost, read back the task from the same graph before deciding whether to retry.
 Stop if a different actor owns the task.
 
@@ -84,7 +92,7 @@ On Beads 1.4.0 an open parent alone allows its child to appear in ready work.
 An external prerequisite blocking the parent also blocks the child.
 Keep optional dependencies off shared parents.
 Mermaid renders direct blockers as solid arrows from prerequisite to dependent and other relationships as dashed labeled arrows.
-Use `ready` to check inherited blockers.
+Use `ready` for open tasks. For claimed tasks, `blocked --flags` includes inherited blockers even when the task still shows `in_progress`.
 
 ## Local storage and recovery
 

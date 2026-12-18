@@ -66,8 +66,9 @@ class BeadsIntegration
     raise "#{name} is missing from PATH"
   end
 
-  def invoke_command(*command, cwd: @root, routing: {}, deadline: 30)
+  def invoke_command(*command, cwd: @root, routing: {}, deadline: 30, input: nil)
     Open3.popen3(@env.merge(routing), *command, chdir: cwd, unsetenv_others: true, pgroup: true) do |stdin, stdout, stderr, wait|
+      stdin.write(input) if input
       stdin.close
       readers = [stdout, stderr].map { |stream| Thread.new { stream.read } }
       begin
@@ -102,6 +103,14 @@ class BeadsIntegration
     issues = data('show', task, **options)
     assert(issues.length == 1 && issues.first['id'] == task, issues)
     issues.first
+  end
+
+  def blocked?(task, actor, **options)
+    flags = data('blocked', '--flags', actor: actor, input: "#{task}\n", **options)
+    assert(flags.length == 1 && flags.first['id'] == task, flags)
+    value = flags.first.fetch('is_blocked')
+    assert([true, false].include?(value), flags)
+    value
   end
 
   def ready
@@ -231,6 +240,51 @@ class BeadsIntegration
     winner
   end
 
+  # Follow the manual gate in a disposable graph. Neither the advisory nor
+  # workspace verification is responsible for reading or changing claims.
+  def check_claim_recovery(task, actor)
+    before = show(task, actor: actor)
+    note = path('pending-evidence')
+    File.write(note, "Pending evidence for #{task} by #{actor}", perm: 0o600)
+    pending = File.read(note)
+    expected = File.realpath(File.join(@stores, 'synthetic', '.beads'))
+    # The two roots have identical graph names. Compare before invoking bd.
+    [@wrong_root, {}].each do |route|
+      store = run('--resolve-store', actor: actor, routing: @no_brew.merge(route)).stdout
+      assert((store == "#{expected}\n") == route.empty?, store)
+    end
+    assert(!File.exist?(@brew_touched))
+
+    # Let a real advisory invocation time out on an open input while the
+    # worker has a pending note. Neither stopping nor timing out releases it.
+    handler = path('advisory')
+    system('go', 'build', '-o', handler, './internal/advisory/cmd',
+           chdir: File.expand_path('..', __dir__), exception: true)
+    env = @env.merge(@hostile).merge('WRK_ASSIGNED' => '1')
+    %w[Stop SessionStart].each do |event|
+      Open3.popen3(env, handler, 'claude', event, chdir: @assigned, unsetenv_others: true) do |input, out, err, wait|
+        unless wait.join(5)
+          Process.kill('KILL', wait.pid)
+          raise "stalled #{event} handler"
+        end
+        assert(wait.value.success? && out.read.empty? && err.read.empty?)
+        input.close
+      end
+      assert(show(task, actor: actor) == before)
+    end
+
+    assert(stop.exit_code.zero?)
+    run('dolt', 'start')
+    assert(run('--resolve-store', actor: actor).stdout == "#{expected}\n")
+    after = show(task, actor: actor)
+    assert(after == before, after)
+    assert(after.values_at('id', 'assignee', 'status') == [task, actor, 'in_progress'])
+    assert(!blocked?(task, actor))
+    assert(File.read(note) == pending)
+    assert([nil, []].include?(data('comments', task, actor: actor)))
+    puts 'PASS live claim and pending evidence survived Stop, advisory timeout and graph restart'
+  end
+
   def check_profile_lifecycle(task, actor)
     candidate = path('wrk candidate')
     system('go', 'build', '-ldflags', '-X main.version=2.7.0', '-o', candidate,
@@ -248,6 +302,37 @@ class BeadsIntegration
     puts 'PASS active claim survived harness installation and repeated removal in all three profiles'
   end
 
+  def check_associations(task, actor)
+    assignments = [[@assigned, @repositories.first, 'test/worker'],
+                   [@repositories.last, @repositories.last, 'main']]
+    assignments.map do |cwd, repo, branch|
+      registration = invoke_command(@wrk, '--register', '--repo', cwd, '--expect-common-dir',
+                                    File.join(repo, '.git'), '--expect-branch', branch, '--json', cwd: cwd)
+      assert(registration.exit_code.zero?, registration)
+      registered = JSON.parse(registration.stdout)
+      rid = registered.fetch('repository').fetch('id')
+      wid = registered.fetch('workspace').fetch('id')
+      verified = invoke_command(@wrk, 'workspace', 'verify', '--path', cwd, '--branch', branch,
+                                '--repository-id', rid, '--workspace-id', wid, '--json', cwd: cwd)
+      assert(verified.exit_code.zero?, verified)
+      result = JSON.parse(verified.stdout)
+      assert(result.values_at('ok', 'operation', 'result', 'repository', 'workspace') ==
+             [true, 'workspace.verify', 'matched', registered['repository'], registered['workspace']], result)
+      expected = File.join(@stores, 'synthetic', '.beads')
+      assert(run('--resolve-store', actor: actor, cwd: cwd).stdout == "#{expected}\n")
+      issue = show(task, actor: actor, cwd: cwd)
+      assert(issue.values_at('id', 'assignee', 'status') == [task, actor, 'in_progress'], issue)
+      assert(!blocked?(task, actor, cwd: cwd))
+      text = "#{actor} will test recovery in #{cwd} on #{branch}, repository #{rid}, workspace #{wid}"
+      note = path('association')
+      File.write(note, text, perm: 0o600)
+      data('comments', 'add', task, '--file', note, '--author', actor, actor: actor, cwd: cwd)
+      comments = data('comments', task, actor: actor, cwd: cwd)
+      assert(comments.count { |item| item.values_at('author', 'text') == [actor, text] } == 1, comments)
+      text
+    end
+  end
+
   def check_evidence(prerequisite, winner)
     note = path('handoff-note')
     File.write(note, "Actor #{winner}, fixture checkout #{@assigned}; synthetic acceptance evidence.")
@@ -263,9 +348,12 @@ class BeadsIntegration
     assert(!missing.exit_code.zero?, missing)
     assert(show(prerequisite, actor: winner)['status'] == 'in_progress')
     assert([nil, []].include?(data('comments', prerequisite, actor: winner)))
+    associations = check_associations(prerequisite, winner)
     data('comments', 'add', prerequisite, '--file', note, '--author', winner, actor: winner)
     comments = data('comments', prerequisite, actor: winner)
     assert(comments.any? { |item| item.values_at('author', 'text') == [winner, File.read(note)] }, comments)
+    assert((associations - comments.map { |item| item.fetch('text') }).empty?, comments)
+    puts 'PASS one owner verified and associated two repositories before posting evidence'
     before_close = show(prerequisite, actor: winner)
     assert(before_close.values_at('assignee', 'status') == [winner, 'in_progress'], before_close)
     run('close', prerequisite, '--reason', 'Evidence verified', '--if-revision',
@@ -292,10 +380,21 @@ class BeadsIntegration
     parent = create('Open parent', '--type', 'epic')
     child = create('Child', '--parent', parent)
     assert(ready.include?(child))
+    active = create('Assigned child', '--parent', parent)
+    assert(ready.include?(active))
+    claim(active, @actor_a)
+    assert(!ready.include?(active))
+    assert(!blocked?(active, @actor_a))
     external = create('External prerequisite')
     run('dep', 'add', parent, external, '--type', 'blocks')
     assert(!ready.include?(child))
+    # An inherited blocker can change without releasing the existing claim.
+    snapshot = show(active, actor: @actor_a)
+    assert(snapshot.values_at('assignee', 'status') == [@actor_a, 'in_progress'], snapshot)
+    assert(blocked?(active, @actor_a))
+    assert(show(active, actor: @actor_a) == snapshot)
     close(external)
+    assert(!blocked?(active, @actor_a))
     assert(ready.include?(child))
     rejected = run('dep', 'add', parent, child, '--type', 'blocks', check: false)
     assert(!rejected.exit_code.zero? && rejected.stderr.include?('close gate'), rejected)
@@ -323,6 +422,7 @@ class BeadsIntegration
     assert(([core, mapper, final] & initial_ready).empty?, initial_ready)
 
     winner = check_claim(prerequisite)
+    check_claim_recovery(prerequisite, winner)
     check_profile_lifecycle(prerequisite, winner)
     comments = check_evidence(prerequisite, winner)
     after_close = ready

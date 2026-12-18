@@ -84,6 +84,7 @@ class HarnessTest < Minitest::Test
       report = cli("harness", "install", host)
       assert_includes report, custom.to_s
       assert_includes report, "Skill: installed"
+      assert_includes cli("harness", "check", host), "Editor dispatch and assignment recovery: unverified"
       assert link.symlink?
       assert_equal default_link.readlink, link.readlink
       installed = snapshot(custom)

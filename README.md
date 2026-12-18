@@ -150,6 +150,8 @@ It leaves host settings, trust, hooks, worktree roots and retention alone.
 The read-only check reports the selected profile, skill, protocol and unverified host behavior.
 It exits nonzero for a missing, changed or incompatible skill or a failed compatibility probe.
 A successful check cannot establish that a host loaded the skill or delivered a reminder.
+[Live acceptance](spec/20261217-220202-wrk-assignment-recovery/stage4-results.md) is still incomplete for editor dispatch and recovery on every host.
+If the editor cannot run verification or return its result, stop before making changes or claiming work.
 The empty `hook_adapters` map in `wrk --capabilities --json` means no adapter has passed the live release checks.
 
 Keep the assignment in the harness or a named private note outside the checkout. After resume or compaction, recover those exact instructions and verify from the actual editor before continuing.
@@ -222,7 +224,6 @@ Vaults appear with 📓 and open in plain sessions. Use `Ctrl-T` for another nam
 tmux session names use the project basename, with punctuation replaced by underscores.
 For example, `acme/webapp` and branch `fix-login` produce `wrk-webapp__fix_login`.
 Repositories with the same basename can share a session name. Vaults use the `wrk-vault-` prefix.
-The first arguments `skill` and `beads` are reserved. Use the picker for projects with those names.
 
 ## Build from source
 
@@ -232,4 +233,6 @@ Use Git for repository operations, tmux and fzf for interactive sessions, and tr
 
 `make test` runs Go tests, vet, Bats and the Ruby workspace suite without Beads.
 `make integration` adds the disposable graph suite with Homebrew Beads and Dolt.
+For a separate Claude Code startup check, run `CLAUDE_BIN=/absolute/path/to/claude ruby tests/claude_integration.rb`.
+It uses a temporary user profile and `--init-only` without a model turn. The test checks hook invocation and isolation, leaving model delivery unverified.
 See the [changelog](CHANGELOG.md) for release notes.

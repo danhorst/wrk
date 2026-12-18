@@ -66,3 +66,29 @@ func TestStandaloneDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestClosedHostStreams(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"1", "invalid"} {
+		t.Run(flag, func(t *testing.T) {
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(executable, "claude", "SessionStart")
+			cmd.Env = []string{"WRK_ADVISORY_TEST_PROCESS=1", "WRK_ASSIGNED=" + flag, "PATH="}
+			cmd.Stdin = strings.NewReader(`{"hook_event_name":"SessionStart","source":"startup"}`)
+			cmd.Stdout, cmd.Stderr = writer, writer
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("closed host stream failed the hook: %v", err)
+			}
+		})
+	}
+}

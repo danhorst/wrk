@@ -43,6 +43,7 @@ func Run(args []string, skillRoot string, embedded []byte) int {
 	}
 	fmt.Println("Hooks: not installed by wrk")
 	fmt.Println("Trust: unknown (unchanged)")
+	fmt.Println("Editor dispatch and assignment recovery: unverified")
 	fmt.Println("Reminder delivery: unverified")
 	fmt.Println("Stop diagnostic visibility: unverified")
 	if host == "codex" {
