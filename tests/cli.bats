@@ -88,3 +88,26 @@ SH
   [ "$("$HOME/bin/linked" --version)" = "$version" ]
   [ "$("$HOME/bin/copied" --version)" = "$version" ]
 }
+
+@test "sessions and Git workspaces work without Beads, Dolt, Homebrew or aoe" {
+  local repo="$HOME/source" dest="$HOME/assignment"
+  git init -q -b main "$repo"
+  git -C "$repo" -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m seed
+  local tool
+  for tool in git bash cat head tail; do
+    ln -s "$(command -v "$tool")" "$HOME/bin/$tool"
+  done
+
+  (
+    export PATH="$HOME/bin" WRK_BACKEND=auto BEADS_WORKSPACES="$HOME/graphs"
+    "$WRK" "my repo"
+    "$WRK" --capabilities --json
+    "$WRK" --register --repo "$repo" --json
+    "$WRK" --ensure --repo "$repo" --branch example --base HEAD --path "$dest" --json
+    "$WRK" --context --repo "$dest" --json
+    "$WRK" beads --help
+    [ ! -e "$BEADS_WORKSPACES" ]
+  )
+  grep -Fx 'attach -d -t =wrk-my_repo' "$HOME/calls"
+  [ -f "$dest/.git" ]
+}

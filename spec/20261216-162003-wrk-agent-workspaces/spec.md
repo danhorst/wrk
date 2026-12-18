@@ -91,7 +91,7 @@ There is no automatic checkout replay, cleanup, claim expiry, actor recovery, or
 
 Build the [Go executable](../20261217-163356-wrk-go-migration/spec.md) with Homebrew and use its stable opt path for the skill.
 The CLI preserves the v2.5.1 Git branch behavior, including slashes, separately from sanitized directory and session labels.
-Only users adopting graph tracking need Homebrew Beads and Dolt.
+Only users adopting graph tracking need Beads and Dolt. Neither is a package dependency.
 The reference pair is Beads 1.4.0 and Dolt 2.8.4.
 Use the [Beads guide](../../docs/beads.md) for setup, dependency semantics and recovery.
 

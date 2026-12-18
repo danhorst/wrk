@@ -96,7 +96,7 @@ func run(args []string) (int, error) {
 	}
 	mask := syscall.Umask(0o077)
 	defer syscall.Umask(mask)
-	bd, env, err := homebrewTools(env)
+	bd, env, err := beadsTools(env)
 	if err != nil {
 		return 0, err
 	}
@@ -264,32 +264,53 @@ func childEnv() []string {
 	return append(env, "DO_NOT_TRACK=1", "BD_DOLT_AUTO_COMMIT=on")
 }
 
-func homebrewTools(env []string) (string, []string, error) {
-	cmd := exec.Command("brew", "--prefix")
-	cmd.Env, cmd.Stdin, cmd.Stderr = env, os.Stdin, os.Stderr
-	output, err := cmd.Output()
-	prefix := strings.TrimSpace(string(output))
-	if err != nil || !filepath.IsAbs(prefix) {
-		return "", nil, errors.New("cannot locate Homebrew")
-	}
-	bd := filepath.Join(prefix, "opt/beads/bin/bd")
-	dolt := filepath.Join(prefix, "opt/dolt/bin")
-	for _, path := range []string{bd, filepath.Join(dolt, "dolt")} {
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || syscall.Access(path, 1) != nil {
-			return "", nil, errors.New("install the Homebrew tools with 'brew install beads dolt'")
+func beadsTools(env []string) (string, []string, error) {
+	var paths []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.IsAbs(dir) {
+			paths = append(paths, dir)
 		}
 	}
-	paths := []string{dolt, filepath.Dir(bd)}
-	if path, ok := os.LookupEnv("PATH"); ok {
-		paths = append(paths, path)
-	}
 	env = slices.DeleteFunc(env, func(v string) bool { return strings.HasPrefix(v, "PATH=") })
-	return bd, append(env, "PATH="+strings.Join(paths, string(os.PathListSeparator))), nil
+	withPath := func(paths []string) []string {
+		return append(env, "PATH="+strings.Join(paths, string(os.PathListSeparator)))
+	}
+	bd := findTool(paths, "bd")
+	if bd != "" && findTool(paths, "dolt") != "" {
+		return bd, withPath(paths), nil
+	}
+
+	if brew := findTool(paths, "brew"); brew != "" {
+		cmd := exec.Command(brew, "--prefix")
+		cmd.Env = withPath(paths)
+		output, err := cmd.Output()
+		prefix := strings.TrimSpace(string(output))
+		if err == nil && filepath.IsAbs(prefix) {
+			beadsBin := filepath.Join(prefix, "opt/beads/bin")
+			doltBin := filepath.Join(prefix, "opt/dolt/bin")
+			bd = findTool([]string{beadsBin}, "bd")
+			if bd != "" && findTool([]string{doltBin}, "dolt") != "" {
+				return bd, withPath(append([]string{doltBin, beadsBin}, paths...)), nil
+			}
+		}
+	}
+
+	return "", nil, errors.New("install bd and dolt and add both to PATH, or run 'brew install beads dolt'")
+}
+
+func findTool(paths []string, name string) string {
+	for _, dir := range paths {
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() && syscall.Access(path, 1) == nil {
+			return path
+		}
+	}
+	return ""
 }
 
 func forward(env, args []string) (int, error) {
-	bd, env, err := homebrewTools(env)
+	bd, env, err := beadsTools(env)
 	if err != nil {
 		return 0, err
 	}

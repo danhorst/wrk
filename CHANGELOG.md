@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Headless `--ensure`, `--context`, `--register` and `--capabilities` commands with JSON output and local worktree IDs.
-- `wrk beads` for named local graphs, explicit actors and Mermaid export, plus `wrk skill` for per-harness installation and removal.
+- Optional `wrk beads` integration for named graphs, explicit actors and Mermaid export. It finds `bd` and `dolt` on PATH or through Homebrew.
+- `wrk skill` for per-harness installation and removal, independent of Beads.
 - The `wrk-workspaces` skill for assigning agent worktrees and coordinating optional Beads claims across repositories.
 
 ### Changed

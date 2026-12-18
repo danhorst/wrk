@@ -134,7 +134,8 @@ For this release, require explicit --actor on every graph command, including rea
 This intentionally avoids a separate read/write command classifier.
 Accept one nonempty actor of at most 255 UTF-8 bytes without control characters; managed agents use the literal agent-UUIDv4 actor from their handoff.
 Keep manual actor names, but never fall through to Git username or environment-only BEADS_ACTOR.
-Reject later actor overrides, clear inherited BEADS_, BD_ and GIT_ routing variables, and invoke Homebrew bd and Dolt explicitly.
+Reject later actor overrides, clear inherited BEADS_, BD_ and GIT_ routing variables, and select bd and Dolt only for commands that use them.
+Prefer a complete pair on absolute PATH entries. Fall back to both Homebrew opt binaries together. If unavailable, explain how to install them before creating any graph files.
 Graph remains an explicit name under the configured workspace root; no repository discovery or per-application init is added.
 Use the local preflight `wrk beads GRAPH --actor ACTOR --resolve-store`. Print the canonical absolute path of the existing graph’s .beads directory and a newline, without invoking bd, creating a store or starting Dolt.
 Use the same resolver for preflight and execution. Require one graph name component, reject traversal and paths escaping the canonical BEADS_WORKSPACES root, and refuse missing stores for ordinary task commands.

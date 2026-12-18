@@ -9,7 +9,7 @@ Usage:
   wrk --version          Show version (+dev.<sha> when run from a checkout)
   wrk --help             Show this help
 
-Agent workflows:
+Optional agent workflows (Beads is only needed for graph commands):
   wrk skill check
   wrk skill install|uninstall codex|claude|copilot
   wrk beads GRAPH --actor ACTOR COMMAND [ARGS...]
@@ -73,7 +73,7 @@ wrk uses plain tmux sessions by default. Set WRK_BACKEND=aoe (or auto to detect
 it) to hand session lifecycle to Agent of Empires (aoe): wrk still discovers
 projects, picks branches, and provisions worktrees, then hands the path to `aoe
 add`. Worktree sessions launch claude; project and vault sessions open a shell.
-Sessions are matched by path, so the naming below is unused in this mode.
+Sessions are matched by path and title.
 
 aoe only launches agents from its own allowlist, so shell sessions need a
 custom agent declared in its config.toml. wrk also exports the SSH agent

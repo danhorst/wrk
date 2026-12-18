@@ -1,12 +1,13 @@
 # Beads with wrk
 
 Use `wrk beads` to work on one named graph from multiple Git repositories.
-The command runs Homebrew's `bd` inside a private graph directory, regardless of the current project.
+The command runs `bd` inside a private graph directory, regardless of the current project.
 Neither the worktree commands nor the skill installer require Beads or Dolt.
 
 ## Create a graph
 
-Install the optional tools once and choose an absolute storage root.
+Install Beads and Dolt separately if needed. The example uses Homebrew. Installations with both executables on your PATH also work.
+Choose an absolute storage root.
 The default is `$HOME/.local/share/beads/workspaces`.
 Each graph name starts with a lowercase ASCII letter and contains only lowercase letters, digits and hyphens.
 
@@ -25,7 +26,8 @@ An existing directory, including a partial initialization, requires inspection.
 The store preflight prints the canonical .beads directory without starting a server.
 Record the path in the handoff and compare it on every resume and directory switch.
 
-Commands use the Homebrew binaries under `$(brew --prefix)/opt`, clear inherited Beads and Git routing variables and reject database and directory overrides.
+wrk looks for both `bd` and `dolt` in absolute directories on `PATH`. If either is missing, it looks for both under `$(brew --prefix)/opt`.
+Graph commands clear inherited Beads and Git routing variables and reject database and directory overrides.
 Pass the actor explicitly, even for reads.
 A manual operator can supply a name.
 Generate a new actor for each independent worker and retain that literal value for the life of the logical session.

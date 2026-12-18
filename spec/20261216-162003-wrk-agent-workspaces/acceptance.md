@@ -7,9 +7,9 @@ Do not mark them passed from prose, schemas, mocks of a future protocol, or old 
 ## Test Setup and Evidence
 
 Use disposable full Git repositories, synthetic task data, isolated Beads storage, and private retained logs/artifacts.
-Use the installed wrk commands and Homebrew-selected Beads and Dolt. All graph scenarios call `wrk beads` directly.
+Exercise core commands with Beads, Dolt and Homebrew absent. Test discovery with both tools on PATH and with the Homebrew fallback. Use Homebrew Beads and Dolt for the live suite. All graph scenarios call `wrk beads` directly.
 Create two repository fixtures, two independent worker actors, and distinct assigned destinations under a supported root.
-Initialize one synthetic integration graph explicitly during fixture setup. Use it from all contexts. Reserve a separate disposable root for wrong-store tests. Never select the real vita graph or initialize application stores.
+Initialize one synthetic integration graph explicitly during fixture setup. Use it from all contexts. Reserve a separate disposable root for wrong-store tests. Never select a production graph or initialize application stores.
 Supply the fixture BEADS_WORKSPACES root explicitly in each worker's command environment and verify its canonical selected store against the handoff.
 Keep Super and all application runtimes stopped throughout these tooling scenarios.
 
