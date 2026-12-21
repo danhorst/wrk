@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-20
+
 ### Added
 - The picker and `wrk --list` discover Git worktrees of known projects, including unregistered checkouts and those outside `WRK_WORKTREE_ROOT`.
 - Press Ctrl-T on a worktree to inspect it in a fresh tmux shell. Inspection leaves existing sessions, registration, environment files and trust settings alone.
@@ -233,7 +235,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release: fuzzy project picker backed by fzf, one tmux session per git repo
 
-[Unreleased]: https://github.com/danhorst/wrk/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/danhorst/wrk/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/danhorst/wrk/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/danhorst/wrk/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/danhorst/wrk/compare/2.5.0...2.5.1
 [2.5.0]: https://github.com/danhorst/wrk/compare/2.4.0...2.5.0
