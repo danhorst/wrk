@@ -1,6 +1,6 @@
 # wrk 2.7 worktree discovery and workspace verification
 
-Draft for review · 2026-12-17 · No implementation or live verification yet
+Specification · 2026-12-17 · See [Stage 4 results](stage4-results.md) for the verified scope and remaining host checks.
 
 Baseline is [PR #1](https://github.com/danhorst/wrk/pull/1), the [Go migration](../20261217-163356-wrk-go-migration/spec.md) at v2.6.0 (`3af1775`). Keep the [workspace contract](../20261216-162003-wrk-agent-workspaces/contracts.md) and [portable skill](../../skills/wrk-workspaces/SKILL.md). Both the [first results](../20261216-162003-wrk-agent-workspaces/results.md) and [migration results](../20261217-163356-wrk-go-migration/results.md) leave attachment loss and context recovery unverified.
 

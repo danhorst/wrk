@@ -1,6 +1,8 @@
 # Candidate acceptance
 
-All cases pending. Run against a packaged candidate in an isolated home with private synthetic fixtures. Retain versions, event sources, sanitized commands, results, timing, actual editor and attachment evidence, before/after file hashes, Git IDs and graph readbacks privately. Report pass, fail or unverified by case, harness, surface and version. Publish no raw records. Keep the [2.6 A1–A11 regressions](../20261216-162003-wrk-agent-workspaces/acceptance.md), including real concurrency, graph restart and rollback. Use Go tests and vet, Bats, Ruby process tests and real disposable Beads integration. No application services.
+See [Stage 4 results](stage4-results.md) for current status by case and host.
+
+Run against a packaged candidate in an isolated home with private synthetic fixtures. Retain versions, event sources, sanitized commands, results, timing, actual editor and attachment evidence, before/after file hashes, Git IDs and graph readbacks privately. Report pass, fail or unverified by case, harness, surface and version. Publish no raw records. Keep the [2.6 A1–A11 regressions](../20261216-162003-wrk-agent-workspaces/acceptance.md), including real concurrency, graph restart and rollback. Use Go tests and vet, Bats, Ruby process tests and real disposable Beads integration. No application services.
 
 ## B0. Discover and inspect without registration
 

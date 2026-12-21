@@ -1,6 +1,6 @@
 # Optional local hooks
 
-[Review draft](spec.md) · Official documentation checked 2026-12-17. These are documented capabilities. No installed build, trust state or live event delivery has been verified here.
+[Review draft](spec.md) · Official documentation checked 2026-12-17. These are documented capabilities. See [Stage 3](stage3-results.md) and [Stage 4](stage4-results.md) for live observations. No adapter has qualified for activation.
 
 | Local surface and user configuration | Reminder candidate | Turn diagnostics and possible guard |
 | --- | --- | --- |

@@ -10,11 +10,21 @@ usage() {
   exit 1
 }
 
-[ "${1:-}" = "" ] && usage
+[ "$#" -eq 1 ] || usage
 VERSION="$1"
 [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Error: version must be vX.Y.Z"; exit 1; }
 
 cd "$REPO_ROOT"
+
+# The tag and main must describe the same release commit.
+[ "$(git branch --show-current)" = main ] || { echo "Error: run this script on main"; exit 1; }
+if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+  echo "Error: $VERSION already exists"
+  exit 1
+fi
+PREV_TAG="v$(cat VERSION)"
+git show-ref --verify --quiet "refs/tags/$PREV_TAG" || { echo "Error: missing prior tag $PREV_TAG"; exit 1; }
+command -v sd >/dev/null || { echo "Error: sd is required"; exit 1; }
 
 # Ensure working tree is clean (CHANGELOG aside)
 DIRTY=$(git status --porcelain | grep -vE '^.. CHANGELOG\.md$' || true)
@@ -37,10 +47,8 @@ printf '%s\n' "$BARE" > VERSION
 sd '## \[Unreleased\]' "## [Unreleased]\n\n## [$BARE] - $TODAY" "$CHANGELOG"
 
 # Update comparison links (insert new version link directly after [Unreleased] link)
-PREV_TAG=$(git tag --sort=-version:refname | grep '^v' | head -1)
-PREV_BARE="${PREV_TAG#v}"
 sd "\[Unreleased\]: https://github\.com/danhorst/wrk/compare/.*\.\.\.HEAD" \
-   "[Unreleased]: https://github.com/danhorst/wrk/compare/${VERSION}...HEAD\n[$BARE]: https://github.com/danhorst/wrk/compare/${PREV_BARE}...${BARE}" \
+   "[Unreleased]: https://github.com/danhorst/wrk/compare/${VERSION}...HEAD\n[$BARE]: https://github.com/danhorst/wrk/compare/${PREV_TAG}...${VERSION}" \
    "$CHANGELOG"
 
 # 3. Commit and tag
@@ -48,8 +56,7 @@ git add VERSION CHANGELOG.md
 git commit -m "Release $VERSION"
 git tag -a "$VERSION" -m "$VERSION"
 
-# 4. Push — CI handles formula update, bottle build, and release creation
-git push origin main
-git push origin "$VERSION"
+# Publish both refs together so a rejected tag cannot leave main half released.
+git push --atomic origin refs/heads/main "refs/tags/$VERSION"
 
-echo "Tag pushed. GitHub Actions will build the bottle and update the tap formula."
+echo "Tag pushed. GitHub Actions will create the release and update the tap formula."

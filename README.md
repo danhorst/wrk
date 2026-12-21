@@ -137,7 +137,7 @@ Uninstall removes only the matching link. Uninstall the skill before removing wr
 
 ### Set up a harness profile
 
-A packaged 2.7 build supports `codex`, `claude` and `copilot`. Select one profile per command.
+To manage the manual skill with a packaged 2.7 build, select one profile per command using `codex`, `claude` or `copilot`.
 
 ```sh
 wrk harness install codex

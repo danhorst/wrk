@@ -8,10 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `wrk harness install|check|uninstall` manages the manual workspace skill and reports integration status for Codex, Claude Code and Copilot. No hooks are activated.
+- The picker and `wrk --list` discover Git worktrees of known projects, including unregistered checkouts and those outside `WRK_WORKTREE_ROOT`.
+- Press Ctrl-T on a worktree to inspect it in a fresh tmux shell. Inspection leaves existing sessions, registration, environment files and trust settings alone.
+- `wrk workspace verify` checks the editor's current checkout against the saved path, branch, repository ID and workspace ID. Guarded `--register` checks a native checkout against the expected Git common directory, branch and optional repository ID.
+- `wrk harness install|check|uninstall` manages the manual workspace skill for Codex, Claude Code and GitHub Copilot CLI. Editor dispatch and recovery remain unverified. No hooks or edit guards are activated.
 
 ### Changed
+- `workspace` and `harness` are reserved command names. Use the picker without a query for projects with those names.
 - Targeted `wrk skill` and `wrk harness` commands honor `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`. Earlier skill links remain in the default profile. Unset the override to check or remove a default link.
+- For opted-in Beads work, the skill now checks inherited blockers on claimed tasks before continuing.
 
 ## [2.6.0] - 2026-12-17
 

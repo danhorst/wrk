@@ -18,48 +18,50 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v6
-
       - name: Parse version
         id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          BARE="${TAG#v}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "bare=$BARE" >> "$GITHUB_OUTPUT"
 
-      - name: Extract changelog entry
-        id: changelog
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify release and extract notes
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          VERSION="${{ steps.version.outputs.bare }}"
-          NOTES=$(awk "/^## \[$VERSION\]/{found=1; next} found && /^## \[/{exit} found{print}" CHANGELOG.md)
-          {
-            echo "notes<<EOF"
-            echo "$NOTES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(cat VERSION)" = "${TAG#v}"
+          awk -v heading="[${TAG#v}]" '
+            $1 == "##" { if (found) exit; found = ($2 == heading); next }
+            found { print }
+          ' CHANGELOG.md > /tmp/release-notes.md
+          grep -q '[^[:space:]]' /tmp/release-notes.md
 
       - name: Compute source tarball SHA256
         id: sha
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          TAG="${{ steps.version.outputs.tag }}"
           URL="https://github.com/danhorst/wrk/archive/refs/tags/${TAG}.tar.gz"
-          SHA=$(curl -sL "$URL" | sha256sum | cut -d' ' -f1)
+          curl --fail --show-error --silent --location --retry 3 "$URL" -o /tmp/wrk.tar.gz
+          tar -tzf /tmp/wrk.tar.gz > /dev/null
+          SHA=$(sha256sum /tmp/wrk.tar.gz | cut -d' ' -f1)
           echo "source=$SHA" >> "$GITHUB_OUTPUT"
 
       - name: Create wrk release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_NOTES: ${{ steps.changelog.outputs.notes }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          printf '%s' "$RELEASE_NOTES" > /tmp/release-notes.md
-          gh release create "${{ steps.version.outputs.tag }}" \
-            --title "${{ steps.version.outputs.tag }}" \
-            --notes-file /tmp/release-notes.md
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file /tmp/release-notes.md
+          fi
 
       - name: Update tap formula
         env:
@@ -78,18 +80,24 @@ jobs:
 
           text = open(formula_path).read()
 
-          text = re.sub(
+          current = re.search(r'/refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz"', text)
+          if not current or tuple(map(int, current[1].split("."))) > tuple(map(int, tag[1:].split("."))):
+              raise SystemExit("Unexpected or newer wrk formula version")
+
+          text, urls = re.subn(
             r'url "https://github\.com/danhorst/wrk/archive/refs/tags/v[^"]+"',
             f'url "https://github.com/danhorst/wrk/archive/refs/tags/{tag}.tar.gz"',
             text,
           )
-          text = re.sub(
+          text, hashes = re.subn(
             r'^  sha256 "[a-f0-9]+"',
             f'  sha256 "{src_sha}"',
             text,
             flags=re.MULTILINE,
           )
 
+          if (urls, hashes) != (1, 1):
+              raise SystemExit("Expected exactly one wrk source URL and checksum")
           open(formula_path, "w").write(text)
           print("Formula updated.")
           PYEOF
@@ -97,5 +105,9 @@ jobs:
           git -C tap config user.name "github-actions[bot]"
           git -C tap config user.email "github-actions[bot]@users.noreply.github.com"
           git -C tap add Formula/wrk.rb
+          if git -C tap diff --cached --quiet; then
+            echo "Tap formula is already current."
+            exit 0
+          fi
           git -C tap commit -m "Update wrk to ${TAG}"
           git -C tap push
