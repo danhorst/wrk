@@ -1,5 +1,5 @@
 module github.com/danhorst/wrk
 
-go 1.25
+go 1.25.0
 
-require golang.org/x/text v0.31.0
+require golang.org/x/text v0.39.0
